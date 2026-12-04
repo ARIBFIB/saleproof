@@ -41,6 +41,11 @@ export function memoryShops(seed = []) {
         return Object.assign(shops.get(id), p);
       },
       deleteShop: async (id) => shops.delete(id),
+      countByDatasets: async (ids) => {
+        const out = {};
+        for (const s of shops.values()) if (s.datasetId && ids.includes(s.datasetId)) out[s.datasetId] = (out[s.datasetId] ?? 0) + 1;
+        return out;
+      },
     },
   };
 }

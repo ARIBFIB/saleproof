@@ -1,7 +1,13 @@
 import type { FastifyInstance } from "fastify";
 import type { Guards } from "../http/guard.ts";
 import { KIND_IDS, KINDS, contentToMap, mapToContent, type Pair } from "./kinds.ts";
+import type { DatasetStore } from "../data/store.ts";
+import type { ShopStore } from "../shops/store.ts";
 import type { SiteDoc, SiteStore } from "./store.ts";
+
+// Data sets (Data Manager) wait in Publish Center like the other kinds, but live in their own collection.
+const DATA_ID = "datasets";
+export type DataDeps = { datasets: DatasetStore; shops: ShopStore };
 
 const KEY_PATTERN = "^[a-z0-9][a-z0-9_.-]{0,78}[a-z0-9]$";
 const pair = {
@@ -28,7 +34,7 @@ const themeSchema = {
 const scopesBody = {
   type: "object",
   additionalProperties: false,
-  properties: { scopes: { type: "array", minItems: 1, uniqueItems: true, items: { type: "string", enum: KIND_IDS } } },
+  properties: { scopes: { type: "array", minItems: 1, uniqueItems: true, items: { type: "string", enum: [...KIND_IDS, DATA_ID] } } },
 } as const;
 
 // The screen may call these with no body at all. Validation then sees an empty object.
@@ -38,7 +44,7 @@ const fillBody = async (req: { body?: unknown }) => {
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
-export async function siteRoutes(app: FastifyInstance, site: SiteStore, guards: Guards): Promise<void> {
+export async function siteRoutes(app: FastifyInstance, site: SiteStore, guards: Guards, data?: DataDeps): Promise<void> {
   const who = (req: { user: { email: string } | null }) => req.user?.email ?? "unknown";
 
   // ---- Content Manager: texts in English and Urdu ----
@@ -95,6 +101,10 @@ export async function siteRoutes(app: FastifyInstance, site: SiteStore, guards: 
       const p = KINDS[id].pending((await site.getDoc(id)).draft);
       if (p) items.push({ id, ...p });
     }
+    if (data) {
+      const n = (await data.datasets.listDrafts()).length;
+      if (n > 0) items.push({ id: DATA_ID, title: n + (n === 1 ? " data set" : " data sets"), meta: "Data Manager - waiting to go live" });
+    }
     return items;
   }
 
@@ -113,6 +123,11 @@ export async function siteRoutes(app: FastifyInstance, site: SiteStore, guards: 
       if (todo.length === 0) return reply.status(409).send({ error: "Nothing to publish." });
       const published: string[] = [];
       for (const id of todo) {
+        if (id === DATA_ID && data) {
+          await data.datasets.publishDrafts((await data.datasets.listDrafts()).map((d) => d.id));
+          published.push(id);
+          continue;
+        }
         const doc = await site.getDoc(id);
         const done = await site.publish(id, doc.rev, KINDS[id].promote(doc.live, doc.draft), who(req));
         if (!done) {
@@ -131,12 +146,23 @@ export async function siteRoutes(app: FastifyInstance, site: SiteStore, guards: 
     async (req) => {
       const wanted = req.body?.scopes;
       const discarded: string[] = [];
+      let kept = 0;
       for (const p of await waiting()) {
         if (wanted && !wanted.includes(p.id)) continue;
+        if (p.id === DATA_ID && data) {
+          // Drafts that a shop still points at stay (removing them would leave that shop with nothing).
+          const drafts = (await data.datasets.listDrafts()).map((d) => d.id);
+          const used = await data.shops.countByDatasets(drafts);
+          const free = drafts.filter((id) => !used[id]);
+          await data.datasets.deleteDrafts(free);
+          kept = drafts.length - free.length;
+          if (free.length > 0) discarded.push(DATA_ID);
+          continue;
+        }
         await site.setDraft(p.id, null, who(req));
         discarded.push(p.id);
       }
-      return { discarded };
+      return kept > 0 ? { discarded, datasetsKept: kept } : { discarded };
     },
   );
 }

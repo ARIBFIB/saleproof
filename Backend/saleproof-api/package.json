@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "create-owner": "node --env-file=.env src/create-owner.ts",
     "test": "node --test \"tests/**/*.test.mjs\"",
-    "test:db": "node --env-file=.env --test \"tests/db*.test.mjs\"",
+    "test:db": "node --env-file=.env --test --test-force-exit --test-timeout=120000 \"tests/db*.test.mjs\"",
     "check": "npm run typecheck && npm test"
   },
   "dependencies": {

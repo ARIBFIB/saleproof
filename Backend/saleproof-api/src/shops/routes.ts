@@ -4,6 +4,9 @@ import { pageMeta, pageQuerySchema } from "../http/page.ts";
 import { checkSubFormat, cleanCity, ICON_MAX_CHARS, ICON_PATTERN, normalizeSub } from "./rules.ts";
 import { DuplicateSubError, type ShopListQuery, type ShopPatch, type ShopRecord, type ShopStatus, type ShopStore } from "./store.ts";
 
+// Only what shops need from the Data Manager: does this data set exist?
+type DatasetCheck = { datasetExists(id: string): Promise<boolean> };
+
 const STATUSES = ["live", "pending", "paused"];
 const SORTS = ["name", "-name", "sub", "-sub", "city", "-city", "createdAt", "-createdAt"];
 const idParams = { type: "object", required: ["id"], properties: { id: { type: "string", pattern: "^[a-f0-9]{24}$" } } } as const;
@@ -28,7 +31,7 @@ function view(s: ShopRecord) {
   };
 }
 
-export async function shopRoutes(app: FastifyInstance, shops: ShopStore, guards: Guards): Promise<void> {
+export async function shopRoutes(app: FastifyInstance, shops: ShopStore, guards: Guards, datasets?: DatasetCheck): Promise<void> {
   app.get<{ Querystring: { page: number; limit: number; sort: string; search?: string; status?: ShopStatus } }>(
     "/shops",
     {
@@ -156,7 +159,13 @@ export async function shopRoutes(app: FastifyInstance, shops: ShopStore, guards:
       }
       if (b.status !== undefined) patch.status = b.status;
       if (b.icon !== undefined) patch.icon = b.icon;
-      if (b.datasetId !== undefined) patch.datasetId = b.datasetId;
+      if (b.datasetId !== undefined) {
+        // Without the Data Manager connected (tests), any id is accepted as before.
+        if (b.datasetId !== null && datasets && !(await datasets.datasetExists(b.datasetId))) {
+          return reply.status(400).send({ error: "That data set does not exist." });
+        }
+        patch.datasetId = b.datasetId;
+      }
       try {
         const shop = await shops.updateShop(req.params.id, patch);
         if (!shop) return reply.status(404).send({ error: "Shop not found." });

@@ -1,13 +1,14 @@
 import { buildApp } from "./app.ts";
 import { ensureIndexes, mongoStore } from "./auth/mongoStore.ts";
 import { loadConfig } from "./config.ts";
+import { ensureDatasetIndexes, mongoDatasetStore } from "./data/mongoStore.ts";
 import { ensureSiteIndexes, mongoSiteStore } from "./site/mongoStore.ts";
 import { ensureShopIndexes, mongoShopStore } from "./shops/mongoStore.ts";
 import { closeDb, connectDb, pingDb } from "./db.ts";
 
 async function main(): Promise<void> {
   const config = loadConfig();
-  const app = await buildApp(config, { ping: pingDb, store: mongoStore, admin: mongoStore, shops: mongoShopStore, site: mongoSiteStore });
+  const app = await buildApp(config, { ping: pingDb, store: mongoStore, admin: mongoStore, shops: mongoShopStore, site: mongoSiteStore, datasets: mongoDatasetStore });
 
   try {
     await connectDb(config);
@@ -18,6 +19,7 @@ async function main(): Promise<void> {
   await ensureIndexes();
   await ensureShopIndexes();
   await ensureSiteIndexes();
+  await ensureDatasetIndexes();
   app.log.info("MongoDB connected");
 
   const stop = async () => {

@@ -101,4 +101,12 @@ export const mongoShopStore: ShopStore = {
     if (!mongoose.isValidObjectId(id)) return false;
     return (await Shop.findByIdAndDelete(id).lean()) !== null;
   },
+  async countByDatasets(ids) {
+    const out: Record<string, number> = {};
+    if (ids.length === 0) return out;
+    // aggregate (not find) so the list of ids is used as it is.
+    const rows = await Shop.aggregate<{ _id: string; n: number }>([{ $match: { datasetId: { $in: ids } } }, { $group: { _id: "$datasetId", n: { $sum: 1 } } }]);
+    for (const r of rows) out[r._id] = r.n;
+    return out;
+  },
 };

@@ -3,6 +3,8 @@ import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
 import Fastify, { type FastifyError } from "fastify";
 import { adminRoutes } from "./admin/routes.ts";
+import { dataRoutes } from "./data/routes.ts";
+import type { DatasetStore } from "./data/store.ts";
 import { authRoutes } from "./auth/routes.ts";
 import type { AdminStore, AuthStore } from "./auth/store.ts";
 import type { Config } from "./config.ts";
@@ -12,7 +14,7 @@ import { shopRoutes } from "./shops/routes.ts";
 import type { ShopStore } from "./shops/store.ts";
 import { registerGuards } from "./http/guard.ts";
 
-type Deps = { ping: () => Promise<boolean>; store?: AuthStore; admin?: AdminStore; shops?: ShopStore; site?: SiteStore };
+type Deps = { ping: () => Promise<boolean>; store?: AuthStore; admin?: AdminStore; shops?: ShopStore; site?: SiteStore; datasets?: DatasetStore };
 
 export async function buildApp(config: Pick<Config, "corsOrigins" | "logLevel">, deps: Deps) {
   const app = Fastify({
@@ -40,8 +42,9 @@ export async function buildApp(config: Pick<Config, "corsOrigins" | "logLevel">,
     const guards = registerGuards(app, deps.store);
     await authRoutes(app, deps.store, guards);
     if (deps.admin) await adminRoutes(app, deps.store, deps.admin, guards);
-    if (deps.shops) await shopRoutes(app, deps.shops, guards);
-    if (deps.site) await siteRoutes(app, deps.site, guards);
+    if (deps.shops) await shopRoutes(app, deps.shops, guards, deps.datasets);
+    if (deps.shops && deps.datasets) await dataRoutes(app, deps.datasets, deps.shops, guards);
+    if (deps.site) await siteRoutes(app, deps.site, guards, deps.shops && deps.datasets ? { datasets: deps.datasets, shops: deps.shops } : undefined);
   }
 
   app.get("/health", async (_req, reply) => {

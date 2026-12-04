@@ -30,7 +30,7 @@ before(async () => {
 after(async () => {
   if (skip) return;
   await app.close();
-  await mongoose.connection.dropDatabase();
+  for (const c of await mongoose.connection.db.listCollections().toArray()) await mongoose.connection.db.dropCollection(c.name); // Atlas read/write users may not dropDatabase
   await closeDb();
 });
 

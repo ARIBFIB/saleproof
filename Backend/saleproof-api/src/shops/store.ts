@@ -43,4 +43,6 @@ export type ShopStore = {
   createShop(input: { name: string; city: string; sub: string; icon: string | null }): Promise<ShopRecord>;
   updateShop(id: string, patch: ShopPatch): Promise<ShopRecord | null>;
   deleteShop(id: string): Promise<boolean>;
+  // How many shops show each data set: { datasetId: number }. Data sets nobody uses are left out.
+  countByDatasets(ids: string[]): Promise<Record<string, number>>;
 };
