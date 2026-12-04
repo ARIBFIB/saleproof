@@ -15,7 +15,14 @@ export default function FormPage({ sub, slug, fields, button, about, cart, lite,
   const [error, setError] = useState("");
   const { lines, ready } = useCart(sub);
 
-  const items = cart && lite ? lines.filter((l) => lite[l.i]).map((l) => ({ title: lite[l.i].t, qty: l.qty, price: lite[l.i].p })) : [];
+  const byId = new Map((lite ?? []).map((x) => [x.id, x]));
+  const items =
+    cart && lite
+      ? lines.flatMap((l) => {
+          const it = byId.get(l.id);
+          return it ? [{ title: it.t, qty: l.qty, price: it.p }] : [];
+        })
+      : [];
   const total = items.reduce((sum, it) => sum + (it.price ?? 0) * it.qty, 0);
 
   function submit(ev: React.FormEvent) {

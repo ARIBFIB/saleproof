@@ -8,6 +8,7 @@ import { feature } from "@/lib/settings";
 import { CFG } from "@/lib/layouts";
 import { slot } from "@/lib/format";
 import { buildLite } from "@/lib/lite";
+import { indexOfRow } from "@/lib/rowid";
 
 export const dynamic = "force-dynamic";
 
@@ -29,8 +30,9 @@ export default async function FormRoute({
   if (cfg.cart && !feature(site, "ordering", true)) notFound();
   const totalLabel = tr(site, await getLang(site), "billing.total", "Total");
 
-  const idx = item === undefined ? NaN : Number.parseInt(item, 10);
-  const row = Number.isInteger(idx) ? dataset.rows[idx] : undefined;
+  // ?item= is a record id (or an old record number from an earlier link).
+  const idx = item === undefined ? -1 : /^\d+$/.test(item) ? Number.parseInt(item, 10) : indexOfRow(dataset.rows, item);
+  const row = idx >= 0 ? dataset.rows[idx] : undefined;
   const about = row && cfg.title ? slot(row, dataset.map, cfg.title) : "";
 
   return (

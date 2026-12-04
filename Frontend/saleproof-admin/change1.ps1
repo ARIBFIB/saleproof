@@ -1,28 +1,58 @@
-# change21.ps1 - Safety fixes (audit items C2, M4, M5, H5)
+# change24.ps1 - Stable record addresses (audit M3)
 #
-# What this does:
-#   1. EDIT src\lib\auth.ts                    demo sign-in (no password check) is refused in a PRODUCTION build
-#                                              unless NEXT_PUBLIC_ALLOW_DEMO=1 is set      (audit C2)
-#   2. EDIT src\app\login\page.tsx             hides the "demo mode" hint when demo sign-in is refused
-#   3. EDIT src\components\Integrations.tsx    uses normalizeRole() like the rest of the app   (audit M5)
-#   4. EDIT src\components\AccessGate.tsx      Viewer: a button starting with "Clear" is no longer treated as
-#                                              safe (only "Clear search / Clear filter(s)")     (audit M4)
-#   5. EDIT src\lib\backup.ts                  restoring a backup no longer overwrites Admin Users or
-#                                              Page access (permissions); the summary no longer lists them (audit H5)
-#   6. EDIT .env.example                       documents NEXT_PUBLIC_ALLOW_DEMO
+# Problem: item links, the cart and the order form used the record NUMBER in the list (/item/5).
+# When the data is uploaded again (a record added, removed or moved), number 5 becomes a different
+# record: old links, bookmarks and carts then point to the wrong item.
 #
-# Nothing else is touched. Run from the saleproof-admin folder:   .\change21.ps1
+# Fix: every record gets an id made from its own content (for example /item/r1k3x9a2b). The id stays the
+# same when other records are added, removed or reordered. Two identical records get -2, -3 ...
+# If you edit the content of one record, that record gets a new id (its old link then shows "not found").
+#
+# What this does (all inside ..\saleproof-client):
+#   EDIT tsconfig.json                             ignores the _backup folder (otherwise the old backup copies
+#                                                  break typecheck and build)
+#   NEW  src\lib\rowid.ts                          makes the ids (computed once per data file, then kept)
+#   EDIT src\lib\lite.ts                           cart records carry their id
+#   EDIT src\lib\cart.ts                           cart lines use the id instead of the number
+#   EDIT src\components\AddToCart.tsx              passes the id
+#   EDIT src\components\CartView.tsx               finds records by id
+#   EDIT src\components\FormPage.tsx               finds cart records by id
+#   EDIT src\components\ItemList.tsx               links use the id
+#   EDIT src\app\s\[sub]\page.tsx                  sends the ids to the list
+#   EDIT src\app\s\[sub]\item\[i]\page.tsx         opens a record by id. Old number links (/item/5) still work:
+#                                                  they are redirected to the new address
+#   EDIT src\app\s\[sub]\form\[slug]\page.tsx      ?item= accepts an id (or an old number)
+#
+# Note: a cart saved by the OLD version (using numbers) cannot be matched to records, so it shows as empty once.
+#
+# Run it from the saleproof-admin folder (next to your other change scripts):   .\change24.ps1
+# Needs change22 and change23 to be applied first (it checks this).
 # Safe to run twice. If any expected text is not found, NOTHING is changed.
-# Originals are copied to _backup\change21-<time>\ so you can copy them back.
+# Originals are copied to saleproof-client\_backup\change24-<time>\ so you can copy them back.
 
 $ErrorActionPreference = 'Stop'
 
-$root = $PSScriptRoot
-if (-not $root) { $root = (Get-Location).Path }
-if (-not (Test-Path -LiteralPath (Join-Path $root 'src'))) {
-    Write-Host "Run this from the saleproof-admin folder (src folder not found)." -ForegroundColor Red
+$here = $PSScriptRoot
+if (-not $here) { $here = (Get-Location).Path }
+
+$root = $null
+$candidates = @($here, (Join-Path (Split-Path -Parent $here) 'saleproof-client'))
+foreach ($c in $candidates) {
+    $pj = Join-Path $c 'package.json'
+    if ((Test-Path -LiteralPath $pj) -and (Select-String -LiteralPath $pj -Pattern '"name"\s*:\s*"saleproof-client"' -Quiet)) {
+        $root = (Resolve-Path -LiteralPath $c).Path
+        break
+    }
+}
+if (-not $root) {
+    Write-Host "Could not find the saleproof-client folder. Run this from saleproof-admin (with saleproof-client next to it) or from saleproof-client." -ForegroundColor Red
     exit 1
 }
+if (-not (Test-Path -LiteralPath (Join-Path $root 'src'))) {
+    Write-Host "saleproof-client has no src folder." -ForegroundColor Red
+    exit 1
+}
+Write-Host ("Client folder: " + $root)
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 
 function Read-File([string]$rel) {
@@ -54,162 +84,379 @@ function Add-Plan([string]$rel, [string]$text, [bool]$crlf) {
     [void]$plan.Add([pscustomobject]@{ Rel = $rel; Text = $text; Crlf = $crlf })
 }
 
-# ---------------------------------------------------------------- 1. src\lib\auth.ts
-$f = Read-File 'src\lib\auth.ts'
-if ($f.Text.Contains('DEMO_BLOCKED')) {
-    Write-Host "src\lib\auth.ts: already updated, skipping."
-} else {
-    $t = $f.Text
-
-    $old = @'
-export const AUTH_MODE: "demo" | "api" = process.env.NEXT_PUBLIC_AUTH_MODE === "api" ? "api" : "demo";
-'@
-    $new = @'
-export const AUTH_MODE: "demo" | "api" = process.env.NEXT_PUBLIC_AUTH_MODE === "api" ? "api" : "demo";
-
-// Demo sign-in does NOT check passwords. In a production build it is refused,
-// unless you deliberately set NEXT_PUBLIC_ALLOW_DEMO=1 (for example to test "npm run start" on your own PC).
-export const DEMO_BLOCKED: boolean =
-  AUTH_MODE === "demo" && process.env.NODE_ENV === "production" && process.env.NEXT_PUBLIC_ALLOW_DEMO !== "1";
-'@
-    $t = Replace-Once $t $old $new 'auth.ts: DEMO_BLOCKED constant'
-
-    $old = @'
-  const u = loadUsers().find((x) => x.email.toLowerCase() === e);
-'@
-    $new = @'
-  if (DEMO_BLOCKED) {
-    return { ok: false, error: "Demo sign-in is turned off in production. Set NEXT_PUBLIC_AUTH_MODE=api and connect the backend." };
-  }
-
-  const u = loadUsers().find((x) => x.email.toLowerCase() === e);
-'@
-    $t = Replace-Once $t $old $new 'auth.ts: demo guard in login()'
-    Add-Plan 'src\lib\auth.ts' $t $f.Crlf
+function P([string]$old, [string]$new, [string]$label) {
+    [pscustomobject]@{ Old = $old; New = $new; Label = $label }
 }
 
-# ---------------------------------------------------------------- 2. src\app\login\page.tsx
-$f = Read-File 'src\app\login\page.tsx'
-if ($f.Text.Contains('DEMO_BLOCKED')) {
-    Write-Host "src\app\login\page.tsx: already updated, skipping."
-} else {
-    $t = $f.Text
-
-    $old = @'
-import { AUTH_MODE, login, secondsLeft } from "@/lib/auth";
-'@
-    $new = @'
-import { AUTH_MODE, DEMO_BLOCKED, login, secondsLeft } from "@/lib/auth";
-'@
-    $t = Replace-Once $t $old $new 'login page: import'
-
-    $old = @'
-        {AUTH_MODE === "demo" ? (
-'@
-    $new = @'
-        {AUTH_MODE === "demo" && !DEMO_BLOCKED ? (
-'@
-    $t = Replace-Once $t $old $new 'login page: demo note'
-    Add-Plan 'src\app\login\page.tsx' $t $f.Crlf
-}
-
-# ---------------------------------------------------------------- 3. src\components\Integrations.tsx
-$f = Read-File 'src\components\Integrations.tsx'
-if ($f.Text.Contains('normalizeRole')) {
-    Write-Host "src\components\Integrations.tsx: already updated, skipping."
-} else {
-    $t = $f.Text
-
-    $old = @'
-import { getSession } from "@/lib/session";
-'@
-    $new = @'
-import { normalizeRole } from "@/lib/permissions";
-import { getSession } from "@/lib/session";
-'@
-    $t = Replace-Once $t $old $new 'Integrations: import'
-
-    $old = @'
-    setCanEdit(getSession()?.role === "Owner");
-'@
-    $new = @'
-    setCanEdit(normalizeRole(getSession()?.role) === "Owner");
-'@
-    $t = Replace-Once $t $old $new 'Integrations: canEdit'
-    Add-Plan 'src\components\Integrations.tsx' $t $f.Crlf
-}
-
-# ---------------------------------------------------------------- 4. src\components\AccessGate.tsx
-$f = Read-File 'src\components\AccessGate.tsx'
-if ($f.Text.Contains('clear (search')) {
-    Write-Host "src\components\AccessGate.tsx: already updated, skipping."
-} else {
-    $old = @'
-const SAFE_WORDS = /^(close|cancel|next|prev|previous|back|preview|view|show|hide|filter|sort|page|export|download|copy|search|clear)/i;
-'@
-    $new = @'
-const SAFE_WORDS = /^(close|cancel|next|prev|previous|back|preview|view|show|hide|filter|sort|page|export|download|copy|search|clear (search|filters?))/i;
-'@
-    $t = Replace-Once $f.Text $old $new 'AccessGate: SAFE_WORDS'
-    Add-Plan 'src\components\AccessGate.tsx' $t $f.Crlf
-}
-
-# ---------------------------------------------------------------- 5. src\lib\backup.ts
-$f = Read-File 'src\lib\backup.ts'
-if ($f.Text.Contains('PROTECTED_ON_RESTORE')) {
-    Write-Host "src\lib\backup.ts: already updated, skipping."
-} else {
-    $t = $f.Text
-
-    $old = @'
-  { key: "sp-admin-users", label: "Admin users" },
-'@
-    $t = Replace-Once $t $old '' 'backup: summary list'
-
-    $old = @'
-// Writes every saved key from the backup (keys that are not in the backup stay as they are).
-export function restoreData(b: BackupFile): number {
-  let n = 0;
-  for (const [k, v] of Object.entries(b.data)) {
-    try {
-'@
-    $new = @'
-// These two are never overwritten by a restore: a backup file could otherwise add Owner accounts
-// or change who can open which page. Manage them in Admin Users.
-const PROTECTED_ON_RESTORE = ["sp-admin-users", "sp-admin-permissions"];
-
-// Writes every saved key from the backup (keys that are not in the backup stay as they are).
-export function restoreData(b: BackupFile): number {
-  let n = 0;
-  for (const [k, v] of Object.entries(b.data)) {
-    if (PROTECTED_ON_RESTORE.includes(k)) continue;
-    try {
-'@
-    $t = Replace-Once $t $old $new 'backup: restoreData'
-    Add-Plan 'src\lib\backup.ts' $t $f.Crlf
-}
-
-# ---------------------------------------------------------------- 6. .env.example (optional documentation)
-$envPath = Join-Path $root '.env.example'
-if (Test-Path -LiteralPath $envPath) {
-    $f = Read-File '.env.example'
-    if ($f.Text.Contains('NEXT_PUBLIC_ALLOW_DEMO')) {
-        Write-Host ".env.example: already updated, skipping."
-    } else {
-        $add = "# Demo sign-in has no real password check, so a production build refuses it. Set to 1 only to test locally with npm run start.`n# NEXT_PUBLIC_ALLOW_DEMO=1"
-        $t = $f.Text.TrimEnd("`n") + "`n" + $add + "`n"
-        Add-Plan '.env.example' $t $f.Crlf
+# Patches one file with several old/new pairs. Skips it when $marker is already in the file.
+function Patch-File([string]$rel, [string]$marker, [object[]]$pairs) {
+    $f = Read-File $rel
+    if ($f.Text.Contains($marker)) {
+        Write-Host "$rel`: already updated, skipping."
+        return
     }
+    $t = $f.Text
+    foreach ($p in $pairs) { $t = Replace-Once $t $p.Old $p.New ($rel + ': ' + $p.Label) }
+    Add-Plan $rel $t $f.Crlf
 }
+
+# ---------------------------------------------------------------- 0. needs change22 and change23
+$data = Read-File 'src\lib\data.ts'
+$list = Read-File 'src\components\ItemList.tsx'
+if (-not $data.Text.Contains('readSite') -or -not $list.Text.Contains('useDeferredValue')) {
+    Write-Host "Please apply change23 first (src\lib\data.ts / ItemList.tsx do not have it yet). Nothing was changed." -ForegroundColor Red
+    exit 1
+}
+
+# ---------------------------------------------------------------- 0b. tsconfig.json: ignore the _backup folder
+# The client's tsconfig also read the old copies in _backup\ (the admin's tsconfig already skips them).
+# Without this, "npm run typecheck" and "npm run build" fail on those old copies.
+Patch-File 'tsconfig.json' '"_backup"' @(
+    (P @'
+  "exclude": ["node_modules"]
+'@ @'
+  "exclude": ["node_modules", "_backup"]
+'@ 'exclude')
+)
+
+# ---------------------------------------------------------------- 1. NEW src\lib\rowid.ts
+$ROWID_TS = @'
+import type { Row } from "@/lib/types";
+
+// A short address for every record, made from the record's own content (not from its place in the list).
+// It stays the same when other records are added, removed or moved. Two identical records get -2, -3 ...
+// Looks like: r1k3x9a2b   (always starts with "r", so it can never be mistaken for an old record number).
+
+// 53-bit string hash (cyrb53).
+function hash(s: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
+
+type Index = { ids: string[]; byId: Map<string, number> };
+
+// The rows array of a loaded data file never changes, so the ids are computed once and kept with it.
+const cache = new WeakMap<Row[], Index>();
+
+function indexOf(rows: Row[]): Index {
+  const hit = cache.get(rows);
+  if (hit) return hit;
+  const seen = new Map<string, number>();
+  const ids: string[] = [];
+  const byId = new Map<string, number>();
+  rows.forEach((row, i) => {
+    const base = "r" + hash(JSON.stringify(row));
+    const n = (seen.get(base) ?? 0) + 1;
+    seen.set(base, n);
+    const id = n === 1 ? base : base + "-" + n;
+    ids.push(id);
+    byId.set(id, i);
+  });
+  const made = { ids, byId };
+  cache.set(rows, made);
+  return made;
+}
+
+// The id of every record, in list order.
+export function rowIds(rows: Row[]): string[] {
+  return indexOf(rows).ids;
+}
+
+// The place of a record in the list, or -1 when there is no record with this id.
+export function indexOfRow(rows: Row[], id: string): number {
+  return indexOf(rows).byId.get(id) ?? -1;
+}
+'@
+$rowidPath = Join-Path $root 'src\lib\rowid.ts'
+if (Test-Path -LiteralPath $rowidPath) {
+    $cur = Read-File 'src\lib\rowid.ts'
+    if ($cur.Text.Contains('cyrb53')) { Write-Host "src\lib\rowid.ts: already there, skipping." }
+    else { throw "src\lib\rowid.ts already exists with other content. Nothing was changed." }
+} else {
+    Add-Plan 'src\lib\rowid.ts' (Norm $ROWID_TS + "`n") $data.Crlf
+}
+
+# ---------------------------------------------------------------- 2. src\lib\lite.ts
+Patch-File 'src\lib\lite.ts' 'rowIds' @(
+    (P @'
+import type { Dataset } from "@/lib/types";
+'@ @'
+import { rowIds } from "@/lib/rowid";
+import type { Dataset } from "@/lib/types";
+'@ 'import'),
+    (P @'
+export type Lite = { t: string; p: number | null; im: string };
+'@ @'
+export type Lite = { id: string; t: string; p: number | null; im: string };
+'@ 'type'),
+    (P @'
+  return ds.rows.map((row) => {
+'@ @'
+  const ids = rowIds(ds.rows);
+  return ds.rows.map((row, k) => {
+'@ 'map'),
+    (P @'
+    return {
+      t: (cfg.title ? slot(row, ds.map, cfg.title) : "") || "Untitled",
+'@ @'
+    return {
+      id: ids[k],
+      t: (cfg.title ? slot(row, ds.map, cfg.title) : "") || "Untitled",
+'@ 'id')
+)
+
+# ---------------------------------------------------------------- 3. src\lib\cart.ts
+Patch-File 'src\lib\cart.ts' 'ID_OK' @(
+    (P @'
+export type CartLine = { i: number; qty: number };
+'@ @'
+export type CartLine = { id: string; qty: number };
+'@ 'type'),
+    (P @'
+const MAX_QTY = 99;
+'@ @'
+const MAX_QTY = 99;
+// Record ids look like r1k3x9a2b or r1k3x9a2b-2 (see lib/rowid.ts). Carts saved by the old version used numbers and are ignored.
+const ID_OK = /^r[a-z0-9]{1,20}(-\d{1,4})?$/;
+'@ 'const'),
+    (P @'
+  return list.filter((l) => l && Number.isInteger(l.i) && l.i >= 0 && Number.isInteger(l.qty) && l.qty > 0);
+'@ @'
+  return list.filter((l) => l && typeof l.id === "string" && ID_OK.test(l.id) && Number.isInteger(l.qty) && l.qty > 0);
+'@ 'readCart'),
+    (P @'
+export function addLine(sub: string, i: number, qty: number): void {
+  const lines = readCart(sub);
+  const found = lines.find((l) => l.i === i);
+  if (found) found.qty = Math.min(MAX_QTY, found.qty + qty);
+  else lines.push({ i, qty: Math.min(MAX_QTY, qty) });
+  write(sub, lines);
+}
+
+export function setQty(sub: string, i: number, qty: number): void {
+  const lines = readCart(sub).filter((l) => l.i !== i);
+  if (qty > 0) lines.push({ i, qty: Math.min(MAX_QTY, qty) });
+  write(sub, lines.sort((a, b) => a.i - b.i));
+}
+'@ @'
+export function addLine(sub: string, id: string, qty: number): void {
+  if (!ID_OK.test(id)) return;
+  const lines = readCart(sub);
+  const found = lines.find((l) => l.id === id);
+  if (found) found.qty = Math.min(MAX_QTY, found.qty + qty);
+  else lines.push({ id, qty: Math.min(MAX_QTY, qty) });
+  write(sub, lines);
+}
+
+// qty 0 or less removes the line. The order of the lines stays as it is.
+export function setQty(sub: string, id: string, qty: number): void {
+  const lines = readCart(sub);
+  const next = qty > 0 ? lines.map((l) => (l.id === id ? { ...l, qty: Math.min(MAX_QTY, qty) } : l)) : lines.filter((l) => l.id !== id);
+  write(sub, next);
+}
+'@ 'add/set')
+)
+
+# ---------------------------------------------------------------- 4. src\components\AddToCart.tsx
+Patch-File 'src\components\AddToCart.tsx' 'id: string' @(
+    (P @'
+type Props = { sub: string; i: number; label: string; cartHref: string };
+'@ @'
+type Props = { sub: string; id: string; label: string; cartHref: string };
+'@ 'props'),
+    (P @'
+export default function AddToCart({ sub, i, label, cartHref }: Props) {
+'@ @'
+export default function AddToCart({ sub, id, label, cartHref }: Props) {
+'@ 'signature'),
+    (P @'
+    addLine(sub, i, qty);
+'@ @'
+    addLine(sub, id, qty);
+'@ 'call')
+)
+
+# ---------------------------------------------------------------- 5. src\components\CartView.tsx
+Patch-File 'src\components\CartView.tsx' 'byId' @(
+    (P @'
+import Link from "next/link";
+'@ @'
+import Link from "next/link";
+import { useMemo } from "react";
+'@ 'import'),
+    (P @'
+  const valid = lines.filter((l) => lite[l.i]);
+'@ @'
+  const byId = useMemo(() => new Map(lite.map((x) => [x.id, x])), [lite]);
+  const valid = lines.filter((l) => byId.has(l.id));
+'@ 'valid'),
+    (P @'
+    const p = lite[l.i].p;
+'@ @'
+    const p = byId.get(l.id)!.p;
+'@ 'price'),
+    (P @'
+          const it = lite[l.i];
+'@ @'
+          const it = byId.get(l.id)!;
+'@ 'item'),
+    (P @'
+            <div key={l.i} className="card row">
+'@ @'
+            <div key={l.id} className="card row">
+'@ 'key'),
+    (P @'
+<Link href={"/s/" + sub + "/item/" + l.i}>
+'@ @'
+<Link href={"/s/" + sub + "/item/" + l.id}>
+'@ 'link'),
+    (P @'
+setQty(sub, l.i, l.qty - 1)
+'@ @'
+setQty(sub, l.id, l.qty - 1)
+'@ 'less'),
+    (P @'
+setQty(sub, l.i, l.qty + 1)
+'@ @'
+setQty(sub, l.id, l.qty + 1)
+'@ 'more'),
+    (P @'
+setQty(sub, l.i, 0)
+'@ @'
+setQty(sub, l.id, 0)
+'@ 'remove')
+)
+
+# ---------------------------------------------------------------- 6. src\components\FormPage.tsx
+Patch-File 'src\components\FormPage.tsx' 'byId' @(
+    (P @'
+  const items = cart && lite ? lines.filter((l) => lite[l.i]).map((l) => ({ title: lite[l.i].t, qty: l.qty, price: lite[l.i].p })) : [];
+'@ @'
+  const byId = new Map((lite ?? []).map((x) => [x.id, x]));
+  const items =
+    cart && lite
+      ? lines.flatMap((l) => {
+          const it = byId.get(l.id);
+          return it ? [{ title: it.t, qty: l.qty, price: it.p }] : [];
+        })
+      : [];
+'@ 'items')
+)
+
+# ---------------------------------------------------------------- 7. src\components\ItemList.tsx
+Patch-File 'src\components\ItemList.tsx' 'ids: string[]' @(
+    (P @'
+type Props = { sub: string; layout: Layout; map: Record<string, string>; rows: Row[]; inlineAd?: Ad | null; showSearch?: boolean };
+'@ @'
+type Props = { sub: string; ids: string[]; layout: Layout; map: Record<string, string>; rows: Row[]; inlineAd?: Ad | null; showSearch?: boolean };
+'@ 'props'),
+    (P @'
+export default function ItemList({ sub, layout, map, rows, inlineAd, showSearch = true }: Props) {
+'@ @'
+export default function ItemList({ sub, ids, layout, map, rows, inlineAd, showSearch = true }: Props) {
+'@ 'signature'),
+    (P @'
+<Link href={"/s/" + sub + "/item/" + i}>{text(row[c], 60)
+'@ @'
+<Link href={"/s/" + sub + "/item/" + ids[i]}>{text(row[c], 60)
+'@ 'table link'),
+    (P @'
+<Link key={i} href={"/s/" + sub + "/item/" + i} className=
+'@ @'
+<Link key={i} href={"/s/" + sub + "/item/" + ids[i]} className=
+'@ 'card link')
+)
+
+# ---------------------------------------------------------------- 8. src\app\s\[sub]\page.tsx
+Patch-File 'src\app\s\[sub]\page.tsx' 'rowIds' @(
+    (P @'
+import { CFG } from "@/lib/layouts";
+'@ @'
+import { CFG } from "@/lib/layouts";
+import { rowIds } from "@/lib/rowid";
+'@ 'import'),
+    (P @'
+<ItemList sub={shop.sub} layout={dataset.layout}
+'@ @'
+<ItemList sub={shop.sub} ids={rowIds(dataset.rows)} layout={dataset.layout}
+'@ 'ItemList')
+)
+
+# ---------------------------------------------------------------- 9. src\app\s\[sub]\item\[i]\page.tsx
+Patch-File 'src\app\s\[sub]\item\[i]\page.tsx' 'indexOfRow' @(
+    (P @'
+import { notFound } from "next/navigation";
+'@ @'
+import { notFound, redirect } from "next/navigation";
+'@ 'import navigation'),
+    (P @'
+import { CFG } from "@/lib/layouts";
+'@ @'
+import { CFG } from "@/lib/layouts";
+import { indexOfRow, rowIds } from "@/lib/rowid";
+'@ 'import rowid'),
+    (P @'
+  const idx = Number.parseInt(i, 10);
+  const row = Number.isInteger(idx) ? dataset.rows[idx] : undefined;
+  if (!row) notFound();
+'@ @'
+  const ids = rowIds(dataset.rows);
+  // Old links used the record number (/item/5). They still work: they are sent to the stable address.
+  if (/^\d+$/.test(i)) {
+    const stable = ids[Number.parseInt(i, 10)];
+    if (stable) redirect("/s/" + shop.sub + "/item/" + stable);
+    notFound();
+  }
+  const idx = indexOfRow(dataset.rows, i);
+  const row = idx >= 0 ? dataset.rows[idx] : undefined;
+  if (!row) notFound();
+'@ 'lookup'),
+    (P @'
+<AddToCart sub={shop.sub} i={idx} label=
+'@ @'
+<AddToCart sub={shop.sub} id={ids[idx]} label=
+'@ 'AddToCart'),
+    (P @'
+"?item=" + idx}
+'@ @'
+"?item=" + ids[idx]}
+'@ 'form link')
+)
+
+# ---------------------------------------------------------------- 10. src\app\s\[sub]\form\[slug]\page.tsx
+Patch-File 'src\app\s\[sub]\form\[slug]\page.tsx' 'indexOfRow' @(
+    (P @'
+import { buildLite } from "@/lib/lite";
+'@ @'
+import { buildLite } from "@/lib/lite";
+import { indexOfRow } from "@/lib/rowid";
+'@ 'import'),
+    (P @'
+  const idx = item === undefined ? NaN : Number.parseInt(item, 10);
+  const row = Number.isInteger(idx) ? dataset.rows[idx] : undefined;
+'@ @'
+  // ?item= is a record id (or an old record number from an earlier link).
+  const idx = item === undefined ? -1 : /^\d+$/.test(item) ? Number.parseInt(item, 10) : indexOfRow(dataset.rows, item);
+  const row = idx >= 0 ? dataset.rows[idx] : undefined;
+'@ 'item param')
+)
 
 if ($plan.Count -eq 0) {
-    Write-Host "Change 21 is already applied. Nothing to do." -ForegroundColor Green
+    Write-Host "Change 24 is already applied. Nothing to do." -ForegroundColor Green
     exit 0
 }
 
 # ---------------------------------------------------------------- phase 2: backup, then write
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-$backupRoot = Join-Path $root ('_backup\change21-' + $stamp)
+$backupRoot = Join-Path $root ('_backup\change24-' + $stamp)
 
 foreach ($p in $plan) {
     $target = Join-Path $root $p.Rel
@@ -227,13 +474,12 @@ foreach ($p in $plan) {
 }
 
 Write-Host ""
-Write-Host "Change 21 applied: safety fixes." -ForegroundColor Green
-Write-Host ("Backup of the old files: _backup\change21-" + $stamp)
+Write-Host "Change 24 applied: stable record addresses." -ForegroundColor Green
+Write-Host ("Backup of the old files: saleproof-client\_backup\change24-" + $stamp)
 Write-Host ""
-Write-Host "Next:"
-Write-Host "  1. npm run typecheck      (should pass with no errors)"
-Write-Host "  2. npm run dev            sign in as before: nothing changes in development"
-Write-Host "  3. Sign in as a Viewer: a button named 'Clear ...' (other than search/filter) is now disabled"
-Write-Host "  4. Backup page: restore a backup; Admin Users and Page access stay as they were"
-Write-Host "  5. npm run build then npm run start: demo sign-in is refused. To test it locally anyway, put"
-Write-Host "     NEXT_PUBLIC_ALLOW_DEMO=1 in .env.local and build again. Never set it on a real server."
+Write-Host "Next (in the saleproof-client folder):"
+Write-Host "  1. npm run typecheck"
+Write-Host "  2. npm run dev            open a shop and click a record: the address is /s/<shop>/item/r..."
+Write-Host "  3. Open an OLD style address /s/<shop>/item/0 : it jumps to the new address"
+Write-Host "  4. Add to cart, open the cart, change quantity, remove, then Checkout: all work as before"
+Write-Host "     (a cart saved before this change shows as empty once)"

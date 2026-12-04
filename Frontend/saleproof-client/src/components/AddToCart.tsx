@@ -4,14 +4,14 @@ import Link from "next/link";
 import { useState } from "react";
 import { addLine } from "@/lib/cart";
 
-type Props = { sub: string; i: number; label: string; cartHref: string };
+type Props = { sub: string; id: string; label: string; cartHref: string };
 
-export default function AddToCart({ sub, i, label, cartHref }: Props) {
+export default function AddToCart({ sub, id, label, cartHref }: Props) {
   const [qty, setQty] = useState(1);
   const [added, setAdded] = useState(0);
 
   function add() {
-    addLine(sub, i, qty);
+    addLine(sub, id, qty);
     setAdded((n) => n + qty);
     setQty(1);
   }

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import ShopFrame from "@/components/ShopFrame";
 import ItemList from "@/components/ItemList";
@@ -5,8 +6,19 @@ import { findShop, loadSite } from "@/lib/data";
 import { pickAd } from "@/lib/ads";
 import { feature } from "@/lib/settings";
 import { CFG } from "@/lib/layouts";
+import { rowIds } from "@/lib/rowid";
 
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata({ params }: { params: Promise<{ sub: string }> }): Promise<Metadata> {
+  const { sub } = await params;
+  const found = await findShop(sub);
+  if (!found) return { title: "Shop not found", robots: { index: false, follow: false } };
+  const { shop } = found;
+  const title = shop.city ? shop.name + " - " + shop.city : shop.name;
+  if (shop.status !== "live") return { title, robots: { index: false, follow: false } };
+  return { title, description: title + " on getsaleproof" };
+}
 
 export default async function ShopPage({ params }: { params: Promise<{ sub: string }> }) {
   const { sub } = await params;
@@ -34,7 +46,7 @@ export default async function ShopPage({ params }: { params: Promise<{ sub: stri
     <ShopFrame shop={shop} dataset={dataset}>
       <h1>{CFG[dataset.layout].nav}</h1>
       <p className="muted">{dataset.name}</p>
-      <ItemList sub={shop.sub} layout={dataset.layout} map={dataset.map} rows={dataset.rows} inlineAd={inlineAd} showSearch={feature(site, "shop-search", true)} />
+      <ItemList sub={shop.sub} ids={rowIds(dataset.rows)} layout={dataset.layout} map={dataset.map} rows={dataset.rows} inlineAd={inlineAd} showSearch={feature(site, "shop-search", true)} />
     </ShopFrame>
   );
 }

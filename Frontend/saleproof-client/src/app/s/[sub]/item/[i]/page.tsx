@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import ShopFrame from "@/components/ShopFrame";
 import AdBox from "@/components/AdBox";
 import AddToCart from "@/components/AddToCart";
@@ -7,6 +7,7 @@ import { findShop, loadSite } from "@/lib/data";
 import { pickAd } from "@/lib/ads";
 import { feature } from "@/lib/settings";
 import { CFG } from "@/lib/layouts";
+import { indexOfRow, rowIds } from "@/lib/rowid";
 import { isImage, slot, text } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -16,8 +17,15 @@ export default async function ItemPage({ params }: { params: Promise<{ sub: stri
   const found = await findShop(sub);
   if (!found || !found.dataset || found.shop.status !== "live") notFound();
   const { shop, dataset } = found;
-  const idx = Number.parseInt(i, 10);
-  const row = Number.isInteger(idx) ? dataset.rows[idx] : undefined;
+  const ids = rowIds(dataset.rows);
+  // Old links used the record number (/item/5). They still work: they are sent to the stable address.
+  if (/^\d+$/.test(i)) {
+    const stable = ids[Number.parseInt(i, 10)];
+    if (stable) redirect("/s/" + shop.sub + "/item/" + stable);
+    notFound();
+  }
+  const idx = indexOfRow(dataset.rows, i);
+  const row = idx >= 0 ? dataset.rows[idx] : undefined;
   if (!row) notFound();
 
   const cfg = CFG[dataset.layout];
@@ -49,9 +57,9 @@ export default async function ItemPage({ params }: { params: Promise<{ sub: stri
           </div>
           <div className="actions">
             {cfg.cart ? (
-              ordering ? <AddToCart sub={shop.sub} i={idx} label={cfg.action ?? "Add to cart"} cartHref={"/s/" + shop.sub + "/cart"} /> : null
+              ordering ? <AddToCart sub={shop.sub} id={ids[idx]} label={cfg.action ?? "Add to cart"} cartHref={"/s/" + shop.sub + "/cart"} /> : null
             ) : cfg.form ? (
-              <Link href={"/s/" + shop.sub + "/form/" + cfg.form.slug + "?item=" + idx} className="btn btn-primary">
+              <Link href={"/s/" + shop.sub + "/form/" + cfg.form.slug + "?item=" + ids[idx]} className="btn btn-primary">
                 {cfg.action ?? cfg.form.title}
               </Link>
             ) : null}

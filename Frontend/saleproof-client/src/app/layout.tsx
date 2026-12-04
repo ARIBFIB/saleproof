@@ -6,9 +6,22 @@ import { feature, themeAttrs } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
 
+// Optional: the public address of this site, for example https://getsaleproof.com (used for link previews).
+function baseUrl(): URL | undefined {
+  try {
+    const u = process.env.NEXT_PUBLIC_SITE_URL;
+    return u ? new URL(u) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export const metadata: Metadata = {
-  title: "SaleProof",
+  metadataBase: baseUrl(),
+  title: { default: "SaleProof", template: "%s | SaleProof" },
   description: "Shops on getsaleproof",
+  applicationName: "SaleProof",
+  openGraph: { type: "website", siteName: "SaleProof" },
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
