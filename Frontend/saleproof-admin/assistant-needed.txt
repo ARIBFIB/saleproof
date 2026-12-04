@@ -1,0 +1,424 @@
+﻿
+===== src\lib\session.ts =====
+
+export type Session = { token: string; email: string; name: string; role: string; exp?: number };
+
+export const SESSION_KEY = "sp-admin-session";
+
+// "Keep me logged in" lasts 7 days. Otherwise the session ends after 12 hours or when the tab closes.
+export const KEEP_MS = 7 * 24 * 60 * 60 * 1000;
+export const TAB_MS = 12 * 60 * 60 * 1000;
+
+function isExpired(s: Session): boolean {
+  return typeof s.exp === "number" && Date.now() > s.exp;
+}
+
+export function getSession(): Session | null {
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY) ?? localStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const s = JSON.parse(raw) as Session;
+    if (!s || typeof s.token !== "string" || typeof s.email !== "string") return null;
+    if (isExpired(s)) {
+      clearSession();
+      return null;
+    }
+    return s;
+  } catch {
+    return null;
+  }
+}
+
+export function clearSession(): void {
+  try {
+    sessionStorage.removeItem(SESSION_KEY);
+    localStorage.removeItem(SESSION_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+// keep = true: stays signed in after the browser closes (up to 7 days). false: this tab only (up to 12 hours).
+export function setSession(s: Session, keep: boolean): void {
+  clearSession();
+  const withExpiry: Session = { ...s, exp: Date.now() + (keep ? KEEP_MS : TAB_MS) };
+  try {
+    (keep ? localStorage : sessionStorage).setItem(SESSION_KEY, JSON.stringify(withExpiry));
+  } catch {
+    /* ignore */
+  }
+}
+
+===== src\lib\auth.ts =====
+
+import { ApiError, api } from "@/lib/api";
+import { setSession } from "@/lib/session";
+import { loadUsers, saveUsers } from "@/lib/users";
+
+// "demo": checks the Admin Users list in this browser (testing only, not real security).
+// "api": calls POST /auth/login on the backend and expects { token, user: { name, email, role } }.
+export const AUTH_MODE: "demo" | "api" = process.env.NEXT_PUBLIC_AUTH_MODE === "api" ? "api" : "demo";
+
+export type LoginResult = { ok: true } | { ok: false; error: string };
+
+const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// ---- Too many wrong attempts: lock the form for a minute ----
+// This is a convenience for honest users in this browser. Real protection must be on the backend.
+const LOCK_KEY = "sp-admin-login-lock";
+const MAX_FAILS = 5;
+const LOCK_SECONDS = 60;
+type Lock = { fails: number; until: number };
+
+function readLock(): Lock {
+  try {
+    const raw = localStorage.getItem(LOCK_KEY);
+    if (raw) {
+      const v = JSON.parse(raw) as Lock;
+      if (typeof v.fails === "number" && typeof v.until === "number") return v;
+    }
+  } catch {
+    /* no saved lock */
+  }
+  return { fails: 0, until: 0 };
+}
+
+function writeLock(l: Lock): void {
+  try {
+    localStorage.setItem(LOCK_KEY, JSON.stringify(l));
+  } catch {
+    /* ignore */
+  }
+}
+
+function clearLock(): void {
+  try {
+    localStorage.removeItem(LOCK_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+export function secondsLeft(): number {
+  const left = readLock().until - Date.now();
+  return left > 0 ? Math.ceil(left / 1000) : 0;
+}
+
+// Counts one wrong attempt. Returns the lock time in seconds if this attempt locked the form, else 0.
+function recordFail(): number {
+  const l = readLock();
+  const base = l.until > 0 && l.until <= Date.now() ? 0 : l.fails;
+  const fails = base + 1;
+  if (fails >= MAX_FAILS) {
+    writeLock({ fails: 0, until: Date.now() + LOCK_SECONDS * 1000 });
+    return LOCK_SECONDS;
+  }
+  writeLock({ fails, until: 0 });
+  return 0;
+}
+
+function lockedMessage(seconds: number): string {
+  return "Too many attempts. Try again in " + seconds + " seconds.";
+}
+
+function wrong(message: string): LoginResult {
+  const locked = recordFail();
+  return { ok: false, error: locked > 0 ? lockedMessage(locked) : message };
+}
+
+export async function login(email: string, password: string, keep: boolean): Promise<LoginResult> {
+  const wait = secondsLeft();
+  if (wait > 0) return { ok: false, error: lockedMessage(wait) };
+
+  const e = email.trim().toLowerCase();
+  if (!EMAIL_OK.test(e)) return { ok: false, error: "Enter a valid email address." };
+  if (password.length < 6) return { ok: false, error: "Password must be at least 6 characters." };
+
+  if (AUTH_MODE === "api") {
+    try {
+      const res = await api<{ token: string; user: { name: string; email: string; role: string } }>("/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ email: e, password }),
+      });
+      clearLock();
+      setSession({ token: res.token, email: res.user.email, name: res.user.name, role: res.user.role }, keep);
+      return { ok: true };
+    } catch (err) {
+      if (err instanceof ApiError && err.status >= 400 && err.status < 500) return wrong("Wrong email or password.");
+      return { ok: false, error: "Could not reach the server. Check your connection and try again." };
+    }
+  }
+
+  const u = loadUsers().find((x) => x.email.toLowerCase() === e);
+  if (!u || u.status !== "active") return wrong("No active admin account with this email.");
+  clearLock();
+  try {
+    saveUsers(loadUsers().map((x) => (x.id === u.id ? { ...x, last: new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) } : x)));
+  } catch {
+    /* last login is only for display */
+  }
+  setSession({ token: "demo", email: u.email, name: u.name, role: u.role }, keep);
+  return { ok: true };
+}
+
+// Forgot password. The answer is always the same, so nobody can find out which emails have accounts.
+// Backend (api mode) is expected to offer: POST /auth/forgot-password  { email }
+export async function requestReset(email: string): Promise<LoginResult> {
+  const e = email.trim().toLowerCase();
+  if (!EMAIL_OK.test(e)) return { ok: false, error: "Enter a valid email address." };
+  if (AUTH_MODE === "api") {
+    try {
+      await api<void>("/auth/forgot-password", { method: "POST", body: JSON.stringify({ email: e }) });
+    } catch (err) {
+      if (!(err instanceof ApiError && err.status >= 400 && err.status < 500)) {
+        return { ok: false, error: "Could not reach the server. Check your connection and try again." };
+      }
+    }
+  }
+  return { ok: true };
+}
+
+===== src\lib\permissions.ts =====
+
+"use client";
+
+import { useEffect, useState } from "react";
+import { getSession } from "@/lib/session";
+
+export type AppRole = "Owner" | "Editor" | "Viewer";
+
+// Pages that only an Owner can open (System group). Add or remove paths here.
+export const OWNER_ONLY: string[] = ["/admin-users", "/integrations", "/backup", "/terminal"];
+
+// Pages an Editor or Viewer is not allowed to open (set in Admin Users > Page access). Owners can always open everything.
+export type Perms = Partial<Record<"Editor" | "Viewer", string[]>>;
+export const PERMS_KEY = "sp-admin-permissions";
+
+export function loadPerms(): Perms {
+  try {
+    const raw = localStorage.getItem(PERMS_KEY);
+    if (raw) {
+      const v = JSON.parse(raw) as Perms;
+      if (v && typeof v === "object") return v;
+    }
+  } catch {
+    /* nothing saved: everything is open */
+  }
+  return {};
+}
+
+export function savePerms(p: Perms): boolean {
+  try {
+    localStorage.setItem(PERMS_KEY, JSON.stringify(p));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Anything we do not recognise becomes Viewer (least access).
+export function normalizeRole(role: string | null | undefined): AppRole {
+  const r = (role ?? "").trim().toLowerCase();
+  if (r === "owner" || r === "admin" || r === "superadmin" || r === "super admin") return "Owner";
+  if (r === "editor") return "Editor";
+  return "Viewer";
+}
+
+export function canOpen(role: AppRole, pathname: string): boolean {
+  const restricted = OWNER_ONLY.some((p) => pathname === p || pathname.startsWith(p + "/"));
+  if (restricted) return role === "Owner";
+  if (role === "Owner" || pathname === "/") return true;
+  const blocked = loadPerms()[role] ?? [];
+  return !blocked.some((p) => pathname === p || pathname.startsWith(p + "/"));
+}
+
+export function canEdit(role: AppRole): boolean {
+  return role !== "Viewer";
+}
+
+export function useRole(): AppRole {
+  const [role, setRole] = useState<AppRole>(() => normalizeRole(getSession()?.role));
+  useEffect(() => {
+    setRole(normalizeRole(getSession()?.role));
+  }, []);
+  return role;
+}
+
+===== src\lib\nav.ts =====
+
+import type { IconName } from "@/components/Icon";
+
+// sidebar: false = the page still exists (search, breadcrumbs, permissions, old links)
+// but it has no sidebar entry. It is reached through Settings instead.
+export type NavItem = { href: string; label: string; desc: string; icon: IconName; sidebar?: boolean };
+export type NavGroup = { caption: string; items: NavItem[] };
+
+export const NAV_GROUPS: NavGroup[] = [
+  {
+    caption: "Dashboard",
+    items: [
+      { href: "/", label: "Overview", desc: "Summary of everything you control from here.", icon: "home" },
+    ],
+  },
+  {
+    caption: "Site",
+    items: [
+      { href: "/content-manager", label: "Content Manager", desc: "Edit text and English/Urdu translations shown on the client site.", icon: "type" },
+      { href: "/theme-manager", label: "Theme Manager", desc: "Colors, fonts, logo and light/dark mode.", icon: "palette" },
+      { href: "/media-library", label: "Media Library", desc: "Upload and manage images and files.", icon: "image" },
+      { href: "/subdomain-manager", label: "Subdomain Manager", desc: "Create shops and map their subdomains on getsaleproof.", icon: "globe" },
+    ],
+  },
+  {
+    caption: "Release",
+    items: [
+      { href: "/publish-center", label: "Publish Center", desc: "Review drafts, publish, and roll back.", icon: "upload" },
+    ],
+  },
+  {
+    // Optional tools. Each one can be turned on or off in Settings (see lib/modules.ts).
+    // A tool that is off is not shown here.
+    caption: "Tools",
+    items: [
+      { href: "/component-designer", label: "Component Designer", desc: "Pick ready-made designs for buttons, animated backgrounds and other parts of the client site.", icon: "layout" },
+      { href: "/add-component", label: "Add Component", desc: "Paste a prompt copied from 21st.dev: a preview is built and the component is added automatically.", icon: "layout" },
+      { href: "/ads-manager", label: "Ads Manager", desc: "Create banners and choose where they show on client sites.", icon: "trending" },
+      { href: "/downloads-manager", label: "App Downloads", desc: "Upload .exe, .apk, .ipa or any file and show it as a download on the client site.", icon: "download" },
+      { href: "/data-manager", label: "Data Manager", desc: "Upload JSON, pick how it looks on the client site, and save it.", icon: "database" },
+      { href: "/terminal", label: "Terminal", desc: "Type commands instead of clicking buttons.", icon: "terminal" },
+    ],
+  },
+  {
+    caption: "System",
+    items: [
+      { href: "/settings", label: "Settings", desc: "Optional tools, client features, team access and system tools in one place.", icon: "settings" },
+      // The four pages below live inside Settings. They stay here for search, breadcrumbs and permissions.
+      { href: "/feature-toggles", label: "Feature Toggles", desc: "Turn client features on or off.", icon: "toggle", sidebar: false },
+      { href: "/integrations", label: "Integrations", desc: "Payment, login, ads, messaging and backend credentials.", icon: "key", sidebar: false },
+      { href: "/admin-users", label: "Admin Users", desc: "Manage admin accounts and roles.", icon: "users", sidebar: false },
+      { href: "/backup", label: "Backup & Restore", desc: "Save everything from this admin to a file, or bring it back from one.", icon: "database", sidebar: false },
+    ],
+  },
+];
+
+export const NAV: NavItem[] = NAV_GROUPS.flatMap((g) => g.items);
+
+export function isActive(href: string, pathname: string): boolean {
+  return href === "/" ? pathname === "/" : pathname.startsWith(href);
+}
+
+export function findNav(pathname: string): NavItem | undefined {
+  return NAV.find((n) => isActive(n.href, pathname));
+}
+
+===== src\app\(dashboard)\layout.tsx =====
+
+import AppShell from "@/components/AppShell";
+import AuthGuard from "@/components/AuthGuard";
+import { ToastProvider } from "@/components/Toast";
+
+export default function DashboardLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <AuthGuard>
+      <ToastProvider>
+        <AppShell>{children}</AppShell>
+      </ToastProvider>
+    </AuthGuard>
+  );
+}
+
+===== src\components\AppShell.tsx =====
+
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
+import Sidebar from "@/components/Sidebar";
+import { useEscape } from "@/lib/a11y";
+import Header from "@/components/Header";
+import Breadcrumbs from "@/components/Breadcrumbs";
+import AccessGate from "@/components/AccessGate";
+
+const KEY = "sp-admin-nav-collapsed";
+
+export default function AppShell({ children }: { children: React.ReactNode }) {
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const pathname = usePathname();
+
+  useEffect(() => {
+    try {
+      setCollapsed(localStorage.getItem(KEY) === "1");
+    } catch {
+      /* storage unavailable: keep default */
+    }
+  }, []);
+
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [pathname]);
+
+  const closeMobile = useCallback(() => setMobileOpen(false), []);
+
+  useEscape(mobileOpen, closeMobile);
+
+  const toggle = useCallback(() => {
+    if (window.matchMedia("(max-width: 900px)").matches) {
+      setMobileOpen((o) => !o);
+      return;
+    }
+    setCollapsed((c) => {
+      const next = !c;
+      try {
+        localStorage.setItem(KEY, next ? "1" : "0");
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }, []);
+
+  return (
+    <div className={"app" + (collapsed ? " is-collapsed" : "")}>
+      <a href="#main-content" className="skip-link">Skip to content</a>
+      <Sidebar collapsed={collapsed} mobileOpen={mobileOpen} onClose={closeMobile} />
+      <div className="main">
+        <Header onToggle={toggle} />
+        <main id="main-content" tabIndex={-1} className="content">
+          <Breadcrumbs />
+          <AccessGate>{children}</AccessGate>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+===== package.json =====
+
+{
+  "name": "saleproof-admin",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --turbopack -p 3001",
+    "build": "next build",
+    "start": "next start -p 3001",
+    "typecheck": "tsc --noEmit",
+    "perf": "next build && next start -p 3001",
+    "audit": "npm audit --omit=dev",
+    "check": "npm run typecheck && npm run build"
+  },
+  "dependencies": {
+    "next": "^16.4.6",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sucrase": "^3.35.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^7.0.2"
+  }
+}
+
