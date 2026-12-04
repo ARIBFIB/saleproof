@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import Icon from "@/components/Icon";
 import { NAV_GROUPS, isActive } from "@/lib/nav";
 import { canOpen, useRole } from "@/lib/permissions";
+import { useModules } from "@/lib/modules";
 import { draftsLabel, usePendingCount } from "@/lib/pending";
 
 type Props = { collapsed: boolean; mobileOpen: boolean; onClose: () => void };
@@ -14,6 +15,7 @@ function Sidebar({ collapsed, mobileOpen, onClose }: Props) {
   const pathname = usePathname();
   const pending = usePendingCount();
   const role = useRole();
+  const modules = useModules();
   return (
     <>
       <div className={"overlay" + (mobileOpen ? " show" : "")} onClick={onClose} aria-hidden="true" />
@@ -23,10 +25,10 @@ function Sidebar({ collapsed, mobileOpen, onClose }: Props) {
           <span className="brand-text">Sale<span>Proof</span></span>
         </div>
         <nav className="nav" aria-label="Main">
-          {NAV_GROUPS.filter((group) => group.items.some((i) => canOpen(role, i.href))).map((group) => (
+          {NAV_GROUPS.filter((group) => group.items.some((i) => canOpen(role, i.href) && modules.pathState(i.href) === "on")).map((group) => (
             <div key={group.caption} className="nav-group">
               <div className="nav-caption">{group.caption}</div>
-              {group.items.filter((item) => canOpen(role, item.href)).map((item) => (
+              {group.items.filter((item) => canOpen(role, item.href) && modules.pathState(item.href) === "on").map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}

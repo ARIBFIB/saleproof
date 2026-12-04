@@ -12,10 +12,12 @@ import { STATUS_LABEL, type Stat } from "@/lib/mock";
 import { NAV } from "@/lib/nav";
 import { loadOverview, type Overview } from "@/lib/overview";
 import { canOpen, useRole } from "@/lib/permissions";
+import { useModules } from "@/lib/modules";
 
 export default function OverviewBoard() {
   const [ov, setOv] = useState<Overview | null>(null);
   const role = useRole();
+  const modules = useModules();
 
   useEffect(() => {
     const refresh = () => setOv(loadOverview());
@@ -130,7 +132,7 @@ export default function OverviewBoard() {
 
       <h2 className="section-title">Modules</h2>
       <div className="grid">
-        {NAV.filter((n) => n.href !== "/" && canOpen(role, n.href)).map((n) => (
+        {NAV.filter((n) => n.href !== "/" && canOpen(role, n.href) && modules.pathState(n.href) === "on").map((n) => (
           <Link key={n.href} href={n.href} className="card card-link">
             <span className="card-icon"><Icon name={n.icon} size={22} /></span>
             <strong>{n.label}</strong>

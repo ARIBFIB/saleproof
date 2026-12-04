@@ -56,6 +56,8 @@ export default function ComponentPreview({
   const [busy, setBusy] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
   const rendered = useRef(false);
+  const htmlRef = useRef("");
+  const [frameKey, setFrameKey] = useState(0);
   const timer = useRef<number | null>(null);
 
   const push = (level: string, text: string) =>
@@ -81,7 +83,9 @@ export default function ComponentPreview({
         if (dead) return;
         r.warnings.forEach((w) => push("warn", w));
         push("info", "Compiled OK. Loading packages from the CDN...");
+        htmlRef.current = r.html;
         setHtml(r.html);
+        setFrameKey((k) => k + 1);
         timer.current = window.setTimeout(() => {
           if (!rendered.current) {
             push("warn", "More than 45 seconds passed and the preview has not rendered. Your internet may be slow, or a package is not loading.");
@@ -116,6 +120,11 @@ export default function ComponentPreview({
     window.addEventListener("message", onMsg);
     return () => window.removeEventListener("message", onMsg);
   }, []);
+
+  // The preview page (public/preview-frame.html) has its own CSP. It waits for this message and then shows the HTML.
+  const sendHtml = () => {
+    frame.current?.contentWindow?.postMessage({ sp: "render", html: htmlRef.current }, "*");
+  };
 
   const sizeBtn = (s: Size, text: string) => (
     <button type="button" style={{ ...btn, opacity: size === s ? 1 : 0.6 }} onClick={() => setSize(s)}>
@@ -153,10 +162,12 @@ export default function ComponentPreview({
       >
         {html ? (
           <iframe
+            key={frameKey}
             ref={frame}
             title="Component preview"
             sandbox="allow-scripts" referrerPolicy="no-referrer"
-            srcDoc={html}
+            src="/preview-frame.html"
+            onLoad={sendHtml}
             style={{
               width: WIDTHS[size],
               maxWidth: "100%",

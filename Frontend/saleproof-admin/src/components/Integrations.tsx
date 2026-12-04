@@ -224,7 +224,7 @@ export default function Integrations() {
           </button>
         </div>
         <p className="muted notice" style={{ margin: "12px 0 0" }}>
-          Demo storage: values are kept in this browser only. They are never added to site-data.json and never sent to the client site.
+          Demo storage: settings are kept in this browser only. Secret values (keys and tokens) are kept only until you close this tab, so enter them again next time. They are never added to site-data.json and never sent to the client site.
           When the backend is ready they will be sent to it instead.
         </p>
         {ready && !canEdit ? (

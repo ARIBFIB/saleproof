@@ -4,6 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { canOpen, useRole } from "@/lib/permissions";
+import ModuleOffCard from "@/components/ModuleOffCard";
+import { moduleOfPath, useModules } from "@/lib/modules";
 
 // Buttons and fields a Viewer may still use: tabs, search, close / cancel, preview, paging, export.
 // To allow one more control, add data-viewer-ok to it.
@@ -31,6 +33,9 @@ export default function AccessGate({ children }: { children: React.ReactNode }) 
   const role = useRole();
   const ref = useRef<HTMLDivElement>(null);
   const readOnly = role === "Viewer";
+  const modules = useModules();
+  const gated = moduleOfPath(pathname);
+  const gate = modules.pathState(pathname);
 
   useEffect(() => {
     if (!readOnly) return;
@@ -72,7 +77,7 @@ export default function AccessGate({ children }: { children: React.ReactNode }) 
       root.removeEventListener("dragover", stopDrop, true);
       root.removeEventListener("click", stopClick, true);
     };
-  }, [readOnly, pathname]);
+  }, [readOnly, pathname, gate]);
 
   if (!canOpen(role, pathname)) {
     return (
@@ -82,6 +87,11 @@ export default function AccessGate({ children }: { children: React.ReactNode }) 
         <Link href="/" className="btn btn-primary">Back to Overview</Link>
       </div>
     );
+  }
+
+  if (gated && gate !== "on") {
+    if (gate === "loading") return null;
+    return <ModuleOffCard item={gated} canEnable={role === "Owner"} />;
   }
 
   return (

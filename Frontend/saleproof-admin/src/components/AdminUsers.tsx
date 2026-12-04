@@ -5,6 +5,7 @@ import { useAutoDismiss } from "@/lib/useAutoDismiss";
 import { useEffect, useState } from "react";
 import Icon from "@/components/Icon";
 import { useEscape } from "@/lib/a11y";
+import { getSession } from "@/lib/session";
 import MiniStat from "@/components/MiniStat";
 import {
   ROLES,
@@ -29,6 +30,7 @@ const LAST_OWNER_MSG = "At least one active Owner is required. Make someone else
 export default function AdminUsers() {
   const [users, setUsers] = useState<User[]>([]);
   const [ready, setReady] = useState(false);
+  const [me, setMe] = useState("");
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<Tab>("All");
   const [msg, setMsg] = useState("");
@@ -45,6 +47,7 @@ export default function AdminUsers() {
 
   useEffect(() => {
     setUsers(loadUsers());
+    setMe((getSession()?.email ?? "").toLowerCase());
     setReady(true);
   }, []);
 
@@ -54,6 +57,8 @@ export default function AdminUsers() {
   }
 
   const isLastOwner = (u: User) => u.role === "Owner" && u.status === "active" && activeOwners(users) <= 1;
+  const isMe = (u: User) => me !== "" && u.email.toLowerCase() === me;
+  const SELF_MSG = "You cannot change your own role, deactivate or remove yourself. Ask another Owner to do it.";
 
   function closeForm() {
     setEditId(null);
@@ -107,6 +112,10 @@ export default function AdminUsers() {
   }
 
   function changeRole(u: User, next: Role) {
+    if (isMe(u) && next !== u.role) {
+      setMsg(SELF_MSG);
+      return;
+    }
     if (isLastOwner(u) && next !== "Owner") {
       setMsg(LAST_OWNER_MSG);
       return;
@@ -116,6 +125,10 @@ export default function AdminUsers() {
   }
 
   function setStatus(u: User, status: UserStatus) {
+    if (isMe(u) && status !== "active") {
+      setMsg(SELF_MSG);
+      return;
+    }
     if (isLastOwner(u) && status !== "active") {
       setMsg(LAST_OWNER_MSG);
       return;
@@ -125,6 +138,11 @@ export default function AdminUsers() {
   }
 
   function remove(u: User) {
+    if (isMe(u)) {
+      setMsg(SELF_MSG);
+      setConfirmId(null);
+      return;
+    }
     if (isLastOwner(u)) {
       setMsg(LAST_OWNER_MSG);
       setConfirmId(null);
@@ -234,7 +252,7 @@ export default function AdminUsers() {
                       <div className="shop-cell">
                         <span className="pop-avatar">{u.name.charAt(0).toUpperCase()}</span>
                         <div className="pop-body">
-                          <strong>{u.name}</strong>
+                          <strong>{u.name}{isMe(u) ? " (you)" : ""}</strong>
                           <span className="muted">{u.email}</span>
                         </div>
                       </div>

@@ -259,28 +259,85 @@ function isObj(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-export function loadStore(): Store {
-  const out: Store = {};
+// Secret fields (API keys, tokens, webhook secrets) are NOT written to localStorage.
+// They are kept only for this browser tab (sessionStorage) and are gone when the tab closes.
+// The backend will store them safely when it is ready.
+const SECRETS_KEY = "sp-admin-integrations-secrets";
+
+function secretKeysOf(id: string): Set<string> {
+  const svc = SERVICES.find((x) => x.id === id);
+  return new Set(svc ? svc.fields.filter((f) => f.secret).map((f) => f.key) : []);
+}
+
+function readSecrets(): Record<string, Record<string, string>> {
+  const out: Record<string, Record<string, string>> = {};
   try {
-    const raw = localStorage.getItem(INTEGRATIONS_KEY);
+    const raw = sessionStorage.getItem(SECRETS_KEY);
     if (!raw) return out;
     const data = JSON.parse(raw) as unknown;
     if (!isObj(data)) return out;
     for (const [id, v] of Object.entries(data)) {
-      if (!isObj(v) || !isObj(v.values)) continue;
-      const values: Record<string, string> = {};
-      for (const [k, x] of Object.entries(v.values)) if (typeof x === "string") values[k] = x;
-      out[id] = { enabled: v.enabled === true, values, updated: typeof v.updated === "string" ? v.updated : "" };
+      if (!isObj(v)) continue;
+      const vals: Record<string, string> = {};
+      for (const [k, x] of Object.entries(v)) if (typeof x === "string") vals[k] = x;
+      out[id] = vals;
+    }
+  } catch {
+    /* no saved secrets */
+  }
+  return out;
+}
+
+export function loadStore(): Store {
+  const out: Store = {};
+  let oldSecrets = false;
+  try {
+    const raw = localStorage.getItem(INTEGRATIONS_KEY);
+    if (raw) {
+      const data = JSON.parse(raw) as unknown;
+      if (isObj(data)) {
+        for (const [id, v] of Object.entries(data)) {
+          if (!isObj(v) || !isObj(v.values)) continue;
+          const secretKeys = secretKeysOf(id);
+          const values: Record<string, string> = {};
+          for (const [k, x] of Object.entries(v.values)) {
+            if (typeof x !== "string") continue;
+            values[k] = x;
+            if (secretKeys.has(k) && x !== "") oldSecrets = true;
+          }
+          out[id] = { enabled: v.enabled === true, values, updated: typeof v.updated === "string" ? v.updated : "" };
+        }
+      }
     }
   } catch {
     /* nothing saved yet */
   }
+  for (const [id, vals] of Object.entries(readSecrets())) {
+    const e = out[id];
+    if (e) e.values = { ...e.values, ...vals };
+  }
+  // Older versions saved secrets in localStorage. Move them to the tab-only storage now.
+  if (oldSecrets) saveStore(out);
   return out;
 }
 
 export function saveStore(s: Store): boolean {
   try {
-    localStorage.setItem(INTEGRATIONS_KEY, JSON.stringify(s));
+    const pub: Store = {};
+    const secrets: Record<string, Record<string, string>> = {};
+    for (const [id, e] of Object.entries(s)) {
+      const secretKeys = secretKeysOf(id);
+      const values: Record<string, string> = {};
+      const sv: Record<string, string> = {};
+      for (const [k, x] of Object.entries(e.values)) {
+        if (secretKeys.has(k)) sv[k] = x;
+        else values[k] = x;
+      }
+      pub[id] = { ...e, values };
+      if (Object.keys(sv).length > 0) secrets[id] = sv;
+    }
+    localStorage.setItem(INTEGRATIONS_KEY, JSON.stringify(pub));
+    sessionStorage.setItem(SECRETS_KEY, JSON.stringify(secrets));
     return true;
   } catch {
     return false;

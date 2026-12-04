@@ -1082,3 +1082,11 @@ dialog.sp-dialog { overscroll-behavior: contain; }
 .term-prompt { color: #fbbf24; white-space: nowrap; }
 .term-input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; color: #f8fafc; font: inherit; padding: 2px 0; }
 .term-examples { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+
+/* change14: modules */
+.module-adds { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
+.module-off { max-width: 560px; margin: 24px auto; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.module-off h2 { margin: 0; }
+.module-off ul { margin: 0; padding-left: 18px; }
+.module-off .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.settings-note { margin: 12px 0 0; }

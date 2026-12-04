@@ -7,6 +7,7 @@ import Icon from "@/components/Icon";
 import ThemeToggle from "@/components/ThemeToggle";
 import { NAV } from "@/lib/nav";
 import { canOpen, useRole } from "@/lib/permissions";
+import { useModules } from "@/lib/modules";
 import { draftsLabel, usePendingCount } from "@/lib/pending";
 import { clearSession, getSession } from "@/lib/session";
 
@@ -24,6 +25,7 @@ function Header({ onToggle }: { onToggle: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const pending = usePendingCount();
   const role = useRole();
+  const modules = useModules();
 
   // ---- module search ----
   const [q, setQ] = useState("");
@@ -34,8 +36,8 @@ function Header({ onToggle }: { onToggle: () => void }) {
   const results = useMemo(() => {
     const t = q.trim().toLowerCase();
     if (!t) return [];
-    return NAV.filter((n) => canOpen(role, n.href) && (n.label.toLowerCase().includes(t) || n.desc.toLowerCase().includes(t))).slice(0, 6);
-  }, [q, role]);
+    return NAV.filter((n) => canOpen(role, n.href) && modules.pathState(n.href) === "on" && (n.label.toLowerCase().includes(t) || n.desc.toLowerCase().includes(t))).slice(0, 6);
+  }, [q, role, modules.sig]);
 
   const showList = focused && q.trim().length > 0;
 
