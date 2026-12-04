@@ -7,6 +7,7 @@ import { useEscape } from "@/lib/a11y";
 import Header from "@/components/Header";
 import Breadcrumbs from "@/components/Breadcrumbs";
 import AccessGate from "@/components/AccessGate";
+import AdminAssistant from "@/components/AdminAssistant";
 
 const KEY = "sp-admin-nav-collapsed";
 
@@ -58,6 +59,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           <AccessGate>{children}</AccessGate>
         </main>
       </div>
+      <AdminAssistant />
     </div>
   );
 }
