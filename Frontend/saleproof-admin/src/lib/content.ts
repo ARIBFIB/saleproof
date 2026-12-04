@@ -3,7 +3,7 @@
 
 export type Entry = { key: string; section: string; en: string; ur: string };
 
-export const SECTIONS = ["All", "Navigation", "Home", "Billing", "Footer"];
+export const SECTIONS = ["All", "Navigation", "Home", "Billing", "Footer", "Downloads"];
 
 export const CONTENT: Entry[] = [
   { key: "nav.home", section: "Navigation", en: "Home", ur: "\u06c1\u0648\u0645" },
@@ -18,4 +18,7 @@ export const CONTENT: Entry[] = [
   { key: "billing.print", section: "Billing", en: "Print invoice", ur: "\u0631\u0633\u06cc\u062f \u067e\u0631\u0646\u0679 \u06a9\u0631\u06cc\u06ba" },
   { key: "footer.rights", section: "Footer", en: "All rights reserved", ur: "\u062c\u0645\u0644\u06c1 \u062d\u0642\u0648\u0642 \u0645\u062d\u0641\u0648\u0638 \u06c1\u06cc\u06ba" },
   { key: "footer.help", section: "Footer", en: "Need help?", ur: "" },
+  { key: "downloads.title", section: "Downloads", en: "Downloads", ur: "\u0688\u0627\u0624\u0646 \u0644\u0648\u0688\u0632" },
+  { key: "downloads.subtitle", section: "Downloads", en: "Get the app for your device.", ur: "\u0627\u067e\u0646\u06d2 \u0688\u06cc\u0648\u0627\u0626\u0633 \u06a9\u06d2 \u0644\u06cc\u06d2 \u0627\u06cc\u067e \u062d\u0627\u0635\u0644 \u06a9\u0631\u06cc\u06ba\u06d4" },
+  { key: "downloads.button", section: "Downloads", en: "Download", ur: "\u0688\u0627\u0624\u0646 \u0644\u0648\u0688 \u06a9\u0631\u06cc\u06ba" },
 ];

@@ -35,7 +35,8 @@ export default function DownloadsManager() {
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
-  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [editId, setEditId] = useState<string | null>(null);
   useEscape(confirmId !== null, () => setConfirmId(null));
 
   useEffect(() => {
@@ -58,7 +59,8 @@ export default function DownloadsManager() {
     if (!title.trim()) setTitle(f.name.replace(/\.[^.]+$/, ""));
   }
 
-  function resetForm() {
+  function resetForm() {
+    setEditId(null);
     setFile(null);
     setTitle("");
     setVersion("");
@@ -69,12 +71,36 @@ export default function DownloadsManager() {
   }
 
   async function add() {
-    const err = checkDownload({ title, source, link, hasFile: file !== null });
+    const err = checkDownload({ title, source, link, hasFile: file !== null || editId !== null });
     if (err) {
       setError(err);
       return;
     }
     setBusy(true);
+    if (editId) {
+      const cur = items.find((d) => d.id === editId);
+      if (cur) {
+        const detectedE = cur.source === "link" ? platformOf(link.trim().split("?")[0]) : cur.platform;
+        persist(
+          items.map((d) =>
+            d.id === editId
+              ? {
+                  ...d,
+                  title: title.trim(),
+                  version: version.trim(),
+                  desc: desc.trim(),
+                  url: cur.source === "link" ? link.trim() : d.url,
+                  platform: platformSel === "auto" ? detectedE : platformSel,
+                }
+              : d
+          )
+        );
+        setBusy(false);
+        resetForm();
+        setMsg(title.trim() + " was updated.");
+        return;
+      }
+    }
     const id = "d" + Date.now();
     let fileName = "";
     let originalName = "";
@@ -119,6 +145,21 @@ export default function DownloadsManager() {
     );
   }
 
+  function startEdit(d: DownloadItem) {
+    setEditId(d.id);
+    setSource(d.source);
+    setFile(null);
+    setTitle(d.title);
+    setVersion(d.version);
+    setDesc(d.desc);
+    setLink(d.url);
+    setPlatformSel(d.platform);
+    setError("");
+    setMsg("");
+    setConfirmId(null);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   async function saveFile(d: DownloadItem) {
     const blob = await getFile(d.id);
     if (!blob) {
@@ -164,18 +205,20 @@ export default function DownloadsManager() {
 
       <div className="card" style={{ marginTop: 16 }}>
         <div className="card-head">
-          <h3>Add a download</h3>
+          <h3>{editId ? "Edit download" : "Add a download"}</h3>
           <div className="tabs">
-            <button type="button" aria-pressed={source === "file"} className={"tab" + (source === "file" ? " active" : "")} onClick={() => { setSource("file"); setError(""); }}>
+            <button type="button" aria-pressed={source === "file"} className={"tab" + (source === "file" ? " active" : "")} onClick={() => { if (!editId) setSource("file"); setError(""); }}>
               Upload file
             </button>
-            <button type="button" aria-pressed={source === "link"} className={"tab" + (source === "link" ? " active" : "")} onClick={() => { setSource("link"); setError(""); }}>
+            <button type="button" aria-pressed={source === "link"} className={"tab" + (source === "link" ? " active" : "")} onClick={() => { if (!editId) setSource("link"); setError(""); }}>
               External link
             </button>
           </div>
         </div>
 
-        {source === "file" ? (
+        {source === "file" && editId ? (
+          <p className="muted notice">To replace the file itself, remove this download and add it again. Here you can change the title, version, platform and description.</p>
+        ) : source === "file" ? (
           <label
             className={"dropzone" + (dragging ? " over" : "")}
             onDragOver={(ev) => {
@@ -234,10 +277,11 @@ export default function DownloadsManager() {
             <label htmlFor="dl-desc">Short description (optional)</label>
             <input id="dl-desc" value={desc} onChange={(ev) => setDesc(ev.target.value)} placeholder="Install on Windows 10 or newer" />
           </div>
-          {error ? <p role="alert" className="form-error">{error}</p> : null}
+          {error ? <p role="alert" className="form-error">{error}</p> : null}
+          {editId ? <p className="muted"><button type="button" className="btn" onClick={resetForm}>Cancel edit</button></p> : null}
           <div className="pub-actions" style={{ marginTop: 14 }}>
             <button type="button" className="btn btn-primary" disabled={busy} onClick={add}>
-              <Icon name="plus" size={18} /> {busy ? "Saving..." : "Add download"}
+              <Icon name="plus" size={18} /> {busy ? "Saving..." : editId ? "Save changes" : "Add download"}
             </button>
           </div>
         </div>
@@ -281,6 +325,7 @@ export default function DownloadsManager() {
                         </>
                       ) : (
                         <>
+                          <button type="button" className="btn" onClick={() => startEdit(d)}>Edit</button>
                           {d.source === "file" ? <button type="button" className="btn" onClick={() => saveFile(d)}>Save file</button> : null}
                           <button type="button" className="btn" onClick={() => toggle(d.id)}>{d.active ? "Hide" : "Show"}</button>
                           <button type="button" className="btn" aria-label={"Remove " + d.title} onClick={() => setConfirmId(d.id)}>Remove</button>

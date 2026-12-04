@@ -41,6 +41,7 @@ export default function AdminUsers() {
   const [name, setName] = useState("");
   const [role, setRole] = useState<Role>("Editor");
   const [error, setError] = useState("");
+  const [editId, setEditId] = useState<string | null>(null);
 
   useEffect(() => {
     setUsers(loadUsers());
@@ -55,6 +56,7 @@ export default function AdminUsers() {
   const isLastOwner = (u: User) => u.role === "Owner" && u.status === "active" && activeOwners(users) <= 1;
 
   function closeForm() {
+    setEditId(null);
     setFormOpen(false);
     setEmail("");
     setName("");
@@ -64,9 +66,20 @@ export default function AdminUsers() {
 
   function invite() {
     const e = email.trim().toLowerCase();
-    const err = checkEmail(e, users);
+    const err = checkEmail(e, editId ? users.filter((x) => x.id !== editId) : users);
     if (err) {
       setError(err);
+      return;
+    }
+    if (editId) {
+      const target = users.find((x) => x.id === editId);
+      if (target && isLastOwner(target) && role !== "Owner") {
+        setError(LAST_OWNER_MSG);
+        return;
+      }
+      persist(users.map((x) => (x.id === editId ? { ...x, email: e, name: name.trim() || nameFromEmail(e), role } : x)));
+      setMsg((name.trim() || nameFromEmail(e)) + " was updated.");
+      closeForm();
       return;
     }
     const user: User = {
@@ -80,6 +93,17 @@ export default function AdminUsers() {
     persist([user, ...users]);
     setMsg("Invite for " + e + " created as " + role + ". Sending email will be connected to the backend later.");
     closeForm();
+  }
+
+  function startEdit(u: User) {
+    setEditId(u.id);
+    setEmail(u.email);
+    setName(u.name);
+    setRole(u.role);
+    setError("");
+    setMsg("");
+    setConfirmId(null);
+    setFormOpen(true);
   }
 
   function changeRole(u: User, next: Role) {
@@ -183,7 +207,7 @@ export default function AdminUsers() {
               {error ? <p role="alert" className="form-error">{error}</p> : null}
               <div className="pub-actions">
                 <button type="button" className="btn btn-primary" onClick={invite}>
-                  <Icon name="check" size={18} /> Send invite
+                  <Icon name="check" size={18} /> {editId ? "Save changes" : "Send invite"}
                 </button>
                 <button type="button" className="btn" onClick={closeForm}>Cancel</button>
               </div>
@@ -231,6 +255,7 @@ export default function AdminUsers() {
                     <td>{u.last}</td>
                     <td>
                       <div className="row-actions">
+                        <button type="button" className="btn" onClick={() => startEdit(u)}>Edit</button>
                         {u.status === "invited" ? (
                           <button type="button" className="btn" onClick={() => setMsg("Invite sent again to " + u.email + " (simulated).")}>
                             Resend

@@ -1,6 +1,6 @@
 import { ApiError, api } from "@/lib/api";
 import { setSession } from "@/lib/session";
-import { loadUsers } from "@/lib/users";
+import { loadUsers, saveUsers } from "@/lib/users";
 
 // "demo": checks the Admin Users list in this browser (testing only, not real security).
 // "api": calls POST /auth/login on the backend and expects { token, user: { name, email, role } }.
@@ -99,6 +99,11 @@ export async function login(email: string, password: string, keep: boolean): Pro
   const u = loadUsers().find((x) => x.email.toLowerCase() === e);
   if (!u || u.status !== "active") return wrong("No active admin account with this email.");
   clearLock();
+  try {
+    saveUsers(loadUsers().map((x) => (x.id === u.id ? { ...x, last: new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) } : x)));
+  } catch {
+    /* last login is only for display */
+  }
   setSession({ token: "demo", email: u.email, name: u.name, role: u.role }, keep);
   return { ok: true };
 }
