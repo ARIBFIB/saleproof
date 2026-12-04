@@ -13,8 +13,15 @@ import type { SiteStore } from "./site/store.ts";
 import { shopRoutes } from "./shops/routes.ts";
 import type { ShopStore } from "./shops/store.ts";
 import { registerGuards } from "./http/guard.ts";
+import { downloadsHook } from "./downloads/hook.ts";
+import { downloadRoutes } from "./downloads/routes.ts";
+import type { DownloadStore } from "./downloads/store.ts";
+import type { FileStorage } from "./files/storage.ts";
+import { mediaRoutes } from "./media/routes.ts";
+import type { MediaStore } from "./media/store.ts";
+import type { PublishHook } from "./site/hooks.ts";
 
-type Deps = { ping: () => Promise<boolean>; store?: AuthStore; admin?: AdminStore; shops?: ShopStore; site?: SiteStore; datasets?: DatasetStore };
+type Deps = { ping: () => Promise<boolean>; store?: AuthStore; admin?: AdminStore; shops?: ShopStore; site?: SiteStore; datasets?: DatasetStore; media?: MediaStore; downloads?: DownloadStore; files?: FileStorage };
 
 export async function buildApp(config: Pick<Config, "corsOrigins" | "logLevel">, deps: Deps) {
   const app = Fastify({
@@ -44,7 +51,14 @@ export async function buildApp(config: Pick<Config, "corsOrigins" | "logLevel">,
     if (deps.admin) await adminRoutes(app, deps.store, deps.admin, guards);
     if (deps.shops) await shopRoutes(app, deps.shops, guards, deps.datasets);
     if (deps.shops && deps.datasets) await dataRoutes(app, deps.datasets, deps.shops, guards);
-    if (deps.site) await siteRoutes(app, deps.site, guards, deps.shops && deps.datasets ? { datasets: deps.datasets, shops: deps.shops } : undefined);
+    // Modules that keep files need `files`. Modules with drafts join Publish Center through a hook.
+    const hooks: PublishHook[] = [];
+    if (deps.media && deps.files) await mediaRoutes(app, deps.media, deps.files, guards);
+    if (deps.downloads && deps.files) {
+      await downloadRoutes(app, deps.downloads, deps.files, guards);
+      hooks.push(downloadsHook(deps.downloads, deps.files));
+    }
+    if (deps.site) await siteRoutes(app, deps.site, guards, deps.shops && deps.datasets ? { datasets: deps.datasets, shops: deps.shops } : undefined, hooks);
   }
 
   app.get("/health", async (_req, reply) => {

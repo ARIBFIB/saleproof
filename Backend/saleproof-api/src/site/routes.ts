@@ -3,6 +3,7 @@ import type { Guards } from "../http/guard.ts";
 import { KIND_IDS, KINDS, contentToMap, mapToContent, type Pair } from "./kinds.ts";
 import type { DatasetStore } from "../data/store.ts";
 import type { ShopStore } from "../shops/store.ts";
+import { HOOK_IDS, type PublishHook } from "./hooks.ts";
 import type { SiteDoc, SiteStore } from "./store.ts";
 
 // Data sets (Data Manager) wait in Publish Center like the other kinds, but live in their own collection.
@@ -34,7 +35,7 @@ const themeSchema = {
 const scopesBody = {
   type: "object",
   additionalProperties: false,
-  properties: { scopes: { type: "array", minItems: 1, uniqueItems: true, items: { type: "string", enum: [...KIND_IDS, DATA_ID] } } },
+  properties: { scopes: { type: "array", minItems: 1, uniqueItems: true, items: { type: "string", enum: [...KIND_IDS, DATA_ID, ...HOOK_IDS] } } },
 } as const;
 
 // The screen may call these with no body at all. Validation then sees an empty object.
@@ -44,7 +45,7 @@ const fillBody = async (req: { body?: unknown }) => {
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
-export async function siteRoutes(app: FastifyInstance, site: SiteStore, guards: Guards, data?: DataDeps): Promise<void> {
+export async function siteRoutes(app: FastifyInstance, site: SiteStore, guards: Guards, data?: DataDeps, hooks: PublishHook[] = []): Promise<void> {
   const who = (req: { user: { email: string } | null }) => req.user?.email ?? "unknown";
 
   // ---- Content Manager: texts in English and Urdu ----
@@ -105,6 +106,10 @@ export async function siteRoutes(app: FastifyInstance, site: SiteStore, guards: 
       const n = (await data.datasets.listDrafts()).length;
       if (n > 0) items.push({ id: DATA_ID, title: n + (n === 1 ? " data set" : " data sets"), meta: "Data Manager - waiting to go live" });
     }
+    for (const h of hooks) {
+      const p = await h.pending();
+      if (p) items.push({ id: h.id, ...p });
+    }
     return items;
   }
 
@@ -123,6 +128,12 @@ export async function siteRoutes(app: FastifyInstance, site: SiteStore, guards: 
       if (todo.length === 0) return reply.status(409).send({ error: "Nothing to publish." });
       const published: string[] = [];
       for (const id of todo) {
+        const hook = hooks.find((h) => h.id === id);
+        if (hook) {
+          await hook.publish();
+          published.push(id);
+          continue;
+        }
         if (id === DATA_ID && data) {
           await data.datasets.publishDrafts((await data.datasets.listDrafts()).map((d) => d.id));
           published.push(id);
@@ -149,6 +160,12 @@ export async function siteRoutes(app: FastifyInstance, site: SiteStore, guards: 
       let kept = 0;
       for (const p of await waiting()) {
         if (wanted && !wanted.includes(p.id)) continue;
+        const hook = hooks.find((h) => h.id === p.id);
+        if (hook) {
+          await hook.discard();
+          discarded.push(p.id);
+          continue;
+        }
         if (p.id === DATA_ID && data) {
           // Drafts that a shop still points at stay (removing them would leave that shop with nothing).
           const drafts = (await data.datasets.listDrafts()).map((d) => d.id);

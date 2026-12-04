@@ -5,10 +5,13 @@ import { ensureDatasetIndexes, mongoDatasetStore } from "./data/mongoStore.ts";
 import { ensureSiteIndexes, mongoSiteStore } from "./site/mongoStore.ts";
 import { ensureShopIndexes, mongoShopStore } from "./shops/mongoStore.ts";
 import { closeDb, connectDb, pingDb } from "./db.ts";
+import { ensureDownloadIndexes, mongoDownloadStore } from "./downloads/mongoStore.ts";
+import { diskStorage } from "./files/diskStorage.ts";
+import { ensureMediaIndexes, mongoMediaStore } from "./media/mongoStore.ts";
 
 async function main(): Promise<void> {
   const config = loadConfig();
-  const app = await buildApp(config, { ping: pingDb, store: mongoStore, admin: mongoStore, shops: mongoShopStore, site: mongoSiteStore, datasets: mongoDatasetStore });
+  const app = await buildApp(config, { ping: pingDb, store: mongoStore, admin: mongoStore, shops: mongoShopStore, site: mongoSiteStore, datasets: mongoDatasetStore, media: mongoMediaStore, downloads: mongoDownloadStore, files: diskStorage(config.uploadDir) });
 
   try {
     await connectDb(config);
@@ -20,6 +23,8 @@ async function main(): Promise<void> {
   await ensureShopIndexes();
   await ensureSiteIndexes();
   await ensureDatasetIndexes();
+  await ensureMediaIndexes();
+  await ensureDownloadIndexes();
   app.log.info("MongoDB connected");
 
   const stop = async () => {

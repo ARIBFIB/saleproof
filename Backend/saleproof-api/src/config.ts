@@ -1,4 +1,6 @@
 export type Config = {
+  // Folder where uploaded files (Media Library, Downloads) are kept. Not in git.
+  uploadDir: string;
   mongoUri: string;
   mongoDb: string;
   port: number;
@@ -20,6 +22,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const logLevel = env.LOG_LEVEL ?? "info";
   if (!LEVELS.includes(logLevel)) throw new Error("LOG_LEVEL must be one of: " + LEVELS.join(", "));
   return {
+    uploadDir: env.UPLOAD_DIR?.trim() || "uploads",
     mongoUri,
     mongoDb: env.MONGODB_DB?.trim() || "saleproof",
     port,
