@@ -1,0 +1,266 @@
+{
+  "settings": {
+    "theme": {
+      "primary": "#673ab7",
+      "radius": 12,
+      "font": "sans",
+      "mode": "system",
+      "logo": null
+    },
+    "content": {
+      "nav.home": {
+        "en": "Home",
+        "ur": "\u06c1\u0648\u0645"
+      },
+      "nav.products": {
+        "en": "Products",
+        "ur": "\u0645\u0635\u0646\u0648\u0639\u0627\u062a"
+      },
+      "nav.contact": {
+        "en": "Contact",
+        "ur": "\u0631\u0627\u0628\u0637\u06c1 \u06a9\u0631\u06cc\u06ba"
+      },
+      "home.title": {
+        "en": "Welcome to your shop",
+        "ur": "\u0622\u067e \u06a9\u06cc \u062f\u06a9\u0627\u0646 \u0645\u06cc\u06ba \u062e\u0648\u0634 \u0622\u0645\u062f\u06cc\u062f"
+      },
+      "home.subtitle": {
+        "en": "Fresh stock, fair prices and fast billing.",
+        "ur": "\u062a\u0627\u0632\u06c1 \u0645\u0627\u0644\u060c \u0645\u0646\u0627\u0633\u0628 \u0642\u06cc\u0645\u062a \u0627\u0648\u0631 \u062a\u06cc\u0632 \u0628\u0644\u0646\u06af\u06d4"
+      },
+      "home.cta": {
+        "en": "Shop now",
+        "ur": "\u0627\u0628\u06be\u06cc \u062e\u0631\u06cc\u062f\u0627\u0631\u06cc \u06a9\u0631\u06cc\u06ba"
+      },
+      "billing.total": {
+        "en": "Total",
+        "ur": "\u06a9\u0644 \u0631\u0642\u0645"
+      },
+      "billing.udhaar": {
+        "en": "Udhaar",
+        "ur": "\u0627\u062f\u06be\u0627\u0631"
+      },
+      "billing.paid": {
+        "en": "Paid",
+        "ur": "\u0627\u062f\u0627 \u0634\u062f\u06c1"
+      },
+      "billing.print": {
+        "en": "Print invoice",
+        "ur": "\u0631\u0633\u06cc\u062f \u067e\u0631\u0646\u0679 \u06a9\u0631\u06cc\u06ba"
+      },
+      "footer.rights": {
+        "en": "All rights reserved",
+        "ur": "\u062c\u0645\u0644\u06c1 \u062d\u0642\u0648\u0642 \u0645\u062d\u0641\u0648\u0638 \u06c1\u06cc\u06ba"
+      },
+      "footer.help": {
+        "en": "Need help?",
+        "ur": ""
+      }
+    },
+    "features": {
+      "urdu": true,
+      "rtl": true,
+      "lang-switch": true,
+      "ordering": true,
+      "shop-search": true,
+      "ad-top": true,
+      "ad-list": true,
+      "dark": true
+    }
+  },
+  "ads": [
+    {
+      "id": "demo1",
+      "title": "Free delivery this week",
+      "text": "On all orders in Islamabad and Rawalpindi",
+      "image": "",
+      "link": "https://example.com/delivery",
+      "slot": "top",
+      "target": [],
+      "start": "",
+      "end": "",
+      "active": true
+    },
+    {
+      "id": "demo2",
+      "title": "Advertise your shop here",
+      "text": "Reach customers across getsaleproof",
+      "image": "",
+      "link": "https://example.com/advertise",
+      "slot": "inline",
+      "target": [],
+      "start": "",
+      "end": "",
+      "active": true
+    },
+    {
+      "id": "demo3",
+      "title": "Need a website for your business?",
+      "text": "Taskforge Digital can build it",
+      "image": "",
+      "link": "https://example.com/web",
+      "slot": "detail",
+      "target": [],
+      "start": "",
+      "end": "",
+      "active": true
+    }
+  ],
+  "generated": "sample",
+  "baseDomain": "getsaleproof.com",
+  "shops": [
+    {
+      "id": "s1",
+      "name": "Ali Traders",
+      "city": "Rawalpindi",
+      "sub": "ali-traders",
+      "status": "live"
+    },
+    {
+      "id": "s2",
+      "name": "Noor General Store",
+      "city": "Islamabad",
+      "sub": "noor-general",
+      "status": "live"
+    },
+    {
+      "id": "s4",
+      "name": "Khan Mobile Corner",
+      "city": "Peshawar",
+      "sub": "khan-mobile",
+      "status": "live"
+    },
+    {
+      "id": "s5",
+      "name": "Al-Madina Mart",
+      "city": "Multan",
+      "sub": "al-madina-mart",
+      "status": "paused"
+    }
+  ],
+  "datasets": {
+    "d-store": {
+      "id": "d-store",
+      "name": "Phone store",
+      "layout": "store",
+      "published": true,
+      "map": {
+        "name": "name",
+        "price": "price",
+        "image": "",
+        "category": "category",
+        "stock": "stock"
+      },
+      "rows": [
+        {
+          "name": "Galaxy A15",
+          "brand": "Samsung",
+          "price": 52000,
+          "stock": 14,
+          "category": "Smartphone"
+        },
+        {
+          "name": "Redmi Note 13",
+          "brand": "Xiaomi",
+          "price": 48500,
+          "stock": 22,
+          "category": "Smartphone"
+        },
+        {
+          "name": "iPhone 13",
+          "brand": "Apple",
+          "price": 189000,
+          "stock": 5,
+          "category": "Smartphone"
+        },
+        {
+          "name": "Fast Charger 33W",
+          "brand": "Anker",
+          "price": 2800,
+          "stock": 60,
+          "category": "Accessory"
+        },
+        {
+          "name": "Earbuds Pro",
+          "brand": "QCY",
+          "price": 4200,
+          "stock": 40,
+          "category": "Audio"
+        }
+      ]
+    },
+    "d-jobs": {
+      "id": "d-jobs",
+      "name": "Open jobs",
+      "layout": "jobs",
+      "published": true,
+      "map": {
+        "title": "title",
+        "company": "company",
+        "location": "location",
+        "salary": "salary",
+        "type": "type"
+      },
+      "rows": [
+        {
+          "title": "Sales Executive",
+          "company": "Ali Traders",
+          "location": "Rawalpindi",
+          "salary": "Rs 45,000",
+          "type": "Full time"
+        },
+        {
+          "title": "Store Keeper",
+          "company": "Ali Traders",
+          "location": "Rawalpindi",
+          "salary": "Rs 35,000",
+          "type": "Full time"
+        },
+        {
+          "title": "Delivery Rider",
+          "company": "Ali Traders",
+          "location": "Islamabad",
+          "salary": "Rs 30,000 + fuel",
+          "type": "Part time"
+        }
+      ]
+    },
+    "d-contacts": {
+      "id": "d-contacts",
+      "name": "Phone directory",
+      "layout": "contacts",
+      "published": false,
+      "map": {
+        "name": "name",
+        "phone": "phone",
+        "email": "email",
+        "city": "city"
+      },
+      "rows": [
+        {
+          "name": "Noor Ahmed",
+          "phone": "0300-1234567",
+          "email": "noor@example.com",
+          "city": "Islamabad"
+        },
+        {
+          "name": "Bilal Khan",
+          "phone": "0312-7654321",
+          "email": "bilal@example.com",
+          "city": "Rawalpindi"
+        },
+        {
+          "name": "Sana Malik",
+          "phone": "0333-1112223",
+          "email": "sana@example.com",
+          "city": "Lahore"
+        }
+      ]
+    }
+  },
+  "assign": {
+    "s4": "d-store",
+    "s1": "d-jobs",
+    "s2": "d-contacts"
+  }
+}
