@@ -22,7 +22,7 @@ export default async function Home() {
       <p className="muted">{tr(site, lang, "home.subtitle", "Pick a shop to browse.")}</p>
       <p className="muted" style={{ fontSize: 13 }}>
         Development index. In production each shop opens on its own address, like <strong>name.{site.baseDomain}</strong>.
-        Data comes from public/site-data.json{site.generated ? " (" + site.generated + ")" : ""}.
+        Data comes from data/site-data.json{site.generated ? " (" + site.generated + ")" : ""}.
       </p>
       {feature(site, "downloads", true) && (site.downloads ?? []).length > 0 ? (
         <p>

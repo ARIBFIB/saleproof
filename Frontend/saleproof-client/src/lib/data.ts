@@ -5,9 +5,9 @@ import type { Dataset, Shop, SiteData } from "@/lib/types";
 
 const EMPTY: SiteData = { generated: "", baseDomain: "getsaleproof.com", shops: [], datasets: {}, assign: {} };
 
-// Reads public/site-data.json (exported from the admin: Subdomain Manager > Export site data).
+// Reads data/site-data.json (exported from the admin: Subdomain Manager > Export site data).
 // When the backend is ready, replace this one function with a fetch to the API.
-const FILE = path.join(process.cwd(), "public", "site-data.json");
+const FILE = path.join(process.cwd(), "data", "site-data.json");
 
 // The parsed file is kept in memory and reused until the file changes (size or modified time).
 // Nothing in the app changes this object, so sharing it between requests is safe.

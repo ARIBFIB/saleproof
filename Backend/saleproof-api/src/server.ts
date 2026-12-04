@@ -1,0 +1,32 @@
+import { buildApp } from "./app.ts";
+import { mongoStore } from "./auth/mongoStore.ts";
+import { loadConfig } from "./config.ts";
+import { closeDb, connectDb, pingDb } from "./db.ts";
+
+async function main(): Promise<void> {
+  const config = loadConfig();
+  const app = await buildApp(config, { ping: pingDb, store: mongoStore });
+
+  try {
+    await connectDb(config);
+  } catch (err) {
+    // Only the message: the connection string (with password) is never printed.
+    throw new Error("Could not connect to MongoDB Atlas: " + (err instanceof Error ? err.message : "unknown error"));
+  }
+  app.log.info("MongoDB connected");
+
+  const stop = async () => {
+    await app.close();
+    await closeDb();
+    process.exit(0);
+  };
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+
+  await app.listen({ port: config.port, host: config.host });
+}
+
+main().catch((err) => {
+  console.error(err instanceof Error ? err.message : err);
+  process.exit(1);
+});

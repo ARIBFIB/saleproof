@@ -3,14 +3,21 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { SESSION_KEY, getSession } from "@/lib/session";
+import { api } from "@/lib/api";
+import { AUTH_MODE } from "@/lib/auth";
 
 export default function AuthGuard({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [ok, setOk] = useState(false);
 
   useEffect(() => {
-    if (getSession()) setOk(true);
-    else router.replace("/login");
+    if (!getSession()) {
+      router.replace("/login");
+      return;
+    }
+    setOk(true);
+    // Ask the server too. If it says the session is over, api() signs out.
+    if (AUTH_MODE === "api") api("/auth/me").catch(() => {});
   }, [router]);
 
   useEffect(() => {

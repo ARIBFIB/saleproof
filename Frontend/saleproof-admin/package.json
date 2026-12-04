@@ -9,10 +9,11 @@
     "typecheck": "tsc --noEmit",
     "perf": "next build && next start -p 3001",
     "audit": "npm audit --omit=dev",
-    "check": "npm run typecheck && npm run build"
+    "check": "npm run typecheck && npm test && npm run build",
+    "test": "node --test"
   },
   "dependencies": {
-    "next": "^16.4.6",
+    "next": "^16.5.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "sucrase": "^3.35.1"

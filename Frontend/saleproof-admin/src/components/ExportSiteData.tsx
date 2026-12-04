@@ -92,7 +92,7 @@ export default function ExportSiteData() {
         </button>
       </div>
       <p className="muted" style={{ margin: 0 }}>
-        Downloads <strong>site-data.json</strong>. Put it in <strong>saleproof-client\public</strong> (replace the old one), then open
+        Downloads <strong>site-data.json</strong>. Put it in <strong>saleproof-client\data</strong> (replace the old one), then open
         http://localhost:3002. Only published changes are included (shops and ads are always current). It carries shops, data, ads, theme, English/Urdu texts and feature toggles. Until the backend is ready, this file is how the client site gets everything.
       </p>
       {msg ? <p role="status" className="muted notice" style={{ marginTop: 12 }}>{msg}</p> : null}

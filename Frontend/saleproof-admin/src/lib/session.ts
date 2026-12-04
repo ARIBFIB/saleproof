@@ -16,7 +16,8 @@ export function getSession(): Session | null {
     if (!raw) return null;
     const s = JSON.parse(raw) as Session;
     if (!s || typeof s.token !== "string" || typeof s.email !== "string") return null;
-    if (isExpired(s)) {
+    // A demo session must not open the admin once real sign-in is on.
+    if (isExpired(s) || (process.env.NEXT_PUBLIC_AUTH_MODE === "api" && s.token === "demo")) {
       clearSession();
       return null;
     }

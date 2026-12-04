@@ -10,6 +10,8 @@ import { canOpen, useRole } from "@/lib/permissions";
 import { useModules } from "@/lib/modules";
 import { draftsLabel, usePendingCount } from "@/lib/pending";
 import { clearSession, getSession } from "@/lib/session";
+import { api } from "@/lib/api";
+import { AUTH_MODE } from "@/lib/auth";
 
 function greeting(): string {
   const h = new Date().getHours();
@@ -103,6 +105,8 @@ function Header({ onToggle }: { onToggle: () => void }) {
   }, []);
 
   function signOut() {
+    // The request reads the token before the session is cleared.
+    if (AUTH_MODE === "api") api("/auth/logout", { method: "POST" }).catch(() => {});
     clearSession();
     setOpen(false);
     router.replace("/login");

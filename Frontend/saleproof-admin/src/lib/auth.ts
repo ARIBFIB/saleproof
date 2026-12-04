@@ -90,7 +90,7 @@ export async function login(email: string, password: string, keep: boolean): Pro
     try {
       const res = await api<{ token: string; user: { name: string; email: string; role: string } }>("/auth/login", {
         method: "POST",
-        body: JSON.stringify({ email: e, password }),
+        body: JSON.stringify({ email: e, password, keep }),
       });
       clearLock();
       setSession({ token: res.token, email: res.user.email, name: res.user.name, role: res.user.role }, keep);
