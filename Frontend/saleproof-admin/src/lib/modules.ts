@@ -3,6 +3,8 @@
 import { useEffect, useSyncExternalStore } from "react";
 import type { IconName } from "@/components/Icon";
 import { loadAds } from "@/lib/ads";
+import { loadDatasets } from "@/lib/datasets";
+import { loadDownloads } from "@/lib/downloads";
 import { listComponents } from "@/lib/componentStore";
 import { loadPending } from "@/lib/releases";
 
@@ -10,7 +12,11 @@ import { loadPending } from "@/lib/releases";
 // Turning a tool off only hides it. Saved data is kept and the live client site does not change.
 // Placeholder logic (saved in localStorage). Replace with api() calls (src/lib/api.ts) when the backend is ready.
 
-export type ModuleId = "ads" | "designer" | "custom";
+export type ModuleId = "ads" | "designer" | "custom" | "downloads" | "data" | "terminal";
+export type ModuleCategory = "Design" | "Monetization" | "Distribution" | "Advanced";
+
+// Order used by the Settings page when tools are grouped.
+export const MODULE_CATEGORIES: ModuleCategory[] = ["Design", "Monetization", "Distribution", "Advanced"];
 export type PathState = "on" | "off" | "loading";
 
 export type OptionalModule = {
@@ -21,12 +27,15 @@ export type OptionalModule = {
   icon: IconName;
   paths: string[];
   defaultOn: boolean; // first run only. A tool that already has data starts turned on.
+  category: ModuleCategory;
+  upgradeOn?: boolean; // added after the first release: an existing install gets it turned on once, so nothing disappears
 };
 
 // To make a tool always available, remove it from this list.
 export const MODULES: OptionalModule[] = [
   {
     id: "ads",
+    category: "Monetization",
     label: "Ads Manager",
     icon: "trending",
     paths: ["/ads-manager"],
@@ -40,6 +49,7 @@ export const MODULES: OptionalModule[] = [
   },
   {
     id: "designer",
+    category: "Design",
     label: "Component Designer",
     icon: "layout",
     paths: ["/component-designer"],
@@ -49,6 +59,7 @@ export const MODULES: OptionalModule[] = [
   },
   {
     id: "custom",
+    category: "Advanced",
     label: "Custom Components",
     icon: "layout",
     paths: ["/add-component"],
@@ -56,13 +67,46 @@ export const MODULES: OptionalModule[] = [
     desc: "Paste a prompt from 21st.dev to preview and save your own components (advanced).",
     adds: ["Paste and preview React components", "A library to edit, duplicate, export and import them"],
   },
+  {
+    id: "downloads",
+    category: "Distribution",
+    label: "App Downloads",
+    icon: "download",
+    paths: ["/downloads-manager"],
+    defaultOn: false,
+    upgradeOn: true,
+    desc: "Upload .exe, .apk, .ipa or any file and show it as a download on the client site.",
+    adds: ["Upload files or add download links", "A Downloads page on the client site", "Platform labels and file sizes"],
+  },
+  {
+    id: "data",
+    category: "Advanced",
+    label: "Data Manager",
+    icon: "database",
+    paths: ["/data-manager"],
+    defaultOn: false,
+    upgradeOn: true,
+    desc: "Add or edit any JSON data used by the client site (advanced).",
+    adds: ["Import JSON or CSV data", "Edit tables and map fields", "Preview a dataset before publishing"],
+  },
+  {
+    id: "terminal",
+    category: "Advanced",
+    label: "Terminal",
+    icon: "terminal",
+    paths: ["/terminal"],
+    defaultOn: false,
+    upgradeOn: true,
+    desc: "Type commands instead of clicking buttons (Owners only).",
+    adds: ["Run admin actions from a command line", "Same saved data as the pages, so results match"],
+  },
 ];
 
 export const MODULES_KEY = "sp-admin-modules";
 
 type State = { ready: boolean; on: Record<ModuleId, boolean> };
 
-const OFF: Record<ModuleId, boolean> = { ads: false, designer: false, custom: false };
+const OFF: Record<ModuleId, boolean> = { ads: false, designer: false, custom: false, downloads: false, data: false, terminal: false };
 const SERVER_STATE: State = { ready: false, on: OFF };
 
 let state: State = SERVER_STATE;
@@ -110,6 +154,8 @@ async function hasData(id: ModuleId): Promise<boolean> {
   try {
     if (id === "ads") return loadAds().length > 0;
     if (id === "custom") return (await listComponents()).length > 0;
+    if (id === "downloads") return loadDownloads().length > 0;
+    if (id === "data") return loadDatasets().length > 0;
   } catch {
     /* treat as no data */
   }
@@ -122,6 +168,7 @@ async function init(): Promise<void> {
   const on: Record<ModuleId, boolean> = { ...OFF };
   try {
     const stored = readStored();
+    const hadStored = Object.keys(stored).length > 0;
     let decided = true;
     for (const m of MODULES) {
       const v = stored[m.id];
@@ -129,7 +176,7 @@ async function init(): Promise<void> {
         on[m.id] = v;
       } else {
         decided = false;
-        on[m.id] = m.defaultOn || (await hasData(m.id));
+        on[m.id] = m.defaultOn || (hadStored && m.upgradeOn === true) || (await hasData(m.id));
       }
     }
     if (!decided) writeStored(on);

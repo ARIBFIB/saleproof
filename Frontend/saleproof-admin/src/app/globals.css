@@ -1070,17 +1070,17 @@ dialog.sp-dialog { overscroll-behavior: contain; }
 .is-readonly :disabled[data-ro] { opacity: .55; cursor: not-allowed; }
 .access-denied { max-width: 520px; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
 .access-denied h2 { margin: 0; }
-.login-back { margin: 0; text-align: center; }
-/* terminal */
-.term-box { background: #0f172a; color: #e2e8f0; border-radius: 10px; padding: 14px 16px; min-height: 360px; max-height: 60vh; overflow: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.55; cursor: text; }
-.term-line { white-space: pre-wrap; word-break: break-word; }
-.term-cmd { color: #93c5fd; }
-.term-ok { color: #86efac; }
-.term-err { color: #fca5a5; }
-.term-info { color: #94a3b8; }
-.term-row { display: flex; align-items: center; gap: 8px; }
-.term-prompt { color: #fbbf24; white-space: nowrap; }
-.term-input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; color: #f8fafc; font: inherit; padding: 2px 0; }
+.login-back { margin: 0; text-align: center; }
+/* terminal */
+.term-box { background: #0f172a; color: #e2e8f0; border-radius: 10px; padding: 14px 16px; min-height: 360px; max-height: 60vh; overflow: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.55; cursor: text; }
+.term-line { white-space: pre-wrap; word-break: break-word; }
+.term-cmd { color: #93c5fd; }
+.term-ok { color: #86efac; }
+.term-err { color: #fca5a5; }
+.term-info { color: #94a3b8; }
+.term-row { display: flex; align-items: center; gap: 8px; }
+.term-prompt { color: #fbbf24; white-space: nowrap; }
+.term-input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; color: #f8fafc; font: inherit; padding: 2px 0; }
 .term-examples { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
 
 /* change14: modules */
@@ -1090,3 +1090,10 @@ dialog.sp-dialog { overscroll-behavior: contain; }
 .module-off ul { margin: 0; padding-left: 18px; }
 .module-off .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .settings-note { margin: 12px 0 0; }
+
+/* ui2: settings hub */
+.settings-tabs { margin-bottom: 16px; }
+.settings-intro { margin: 0 0 16px; }
+.settings-count { font-size: 13px; white-space: nowrap; }
+.settings-cat + .settings-cat { margin-top: 22px; }
+.settings-cat-title { margin: 0 0 8px; font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }

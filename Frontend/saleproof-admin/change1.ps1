@@ -1,10 +1,17 @@
-# SaleProof Admin - change25.ps1  (New module: Terminal - run commands instead of clicking)
-# Run from the saleproof-admin folder:  .\change25.ps1
-# Only touches saleproof-admin.
+# SaleProof Admin - ui2.ps1  (UI step 2 of 5: Settings hub with tabs)
+# What it does:
+#   - Settings becomes one hub with tabs:
+#       Optional tools | Client features | Team & access | Integrations | Backup & Restore
+#   - Optional tools are grouped by category and use one shared row style (SettingRow)
+#   - Existing pages (/feature-toggles, /integrations, /backup, /admin-users) keep working, nothing is removed
+#   - Tabs respect roles: Owner-only tabs are hidden for Editors and Viewers
+#   - A tab you already opened stays loaded, so unsaved edits are not lost when you switch tabs
+# Needs ui1.ps1 to have been run first.
+# Run from the saleproof-admin folder:  .\ui2.ps1
 $ErrorActionPreference = "Stop"
 $root = (Get-Location).Path
 $utf8 = New-Object System.Text.UTF8Encoding($false)
-$backup = Join-Path $root ("_backup\change25-" + (Get-Date -Format "yyyyMMdd-HHmmss"))
+$backup = Join-Path $root ("_backup\ui2-" + (Get-Date -Format "yyyyMMdd-HHmmss"))
 $plan = @{}
 $newFiles = @{}
 $problems = @()
@@ -14,12 +21,11 @@ function Add-Patch([string]$rel, [string]$marker, [object[]]$pairs) {
   if (-not (Test-Path -LiteralPath $full)) { $script:problems += "$rel : file not found"; return }
   $raw = [System.IO.File]::ReadAllText($full)
   if ($raw.Contains($marker)) { Write-Host "  [skip] $rel already patched" -ForegroundColor DarkGray; return }
-  $text = $raw.Replace("`r`n", "`n")
+  $text = $raw.Replace("`r`r`n", "`n").Replace("`r`n", "`n")
   $bad = $false
   foreach ($p in $pairs) {
-    $old = [string]$p[0]
-    $new = [string]$p[1]
-    if ($old -eq "") { $text = $text + $new; continue }
+    $old = ([string]$p[0]).Replace("`r`n", "`n")
+    $new = ([string]$p[1]).Replace("`r`n", "`n")
     $count = ($text.Split([string[]]@($old), [System.StringSplitOptions]::None)).Length - 1
     if ($count -ne 1) { $script:problems += "$rel : expected 1 match, found $count : $old"; $bad = $true; continue }
     $text = $text.Replace($old, $new)
@@ -29,675 +35,364 @@ function Add-Patch([string]$rel, [string]$marker, [object[]]$pairs) {
   $script:plan[$rel] = $text
 }
 
+# Replace a whole file, but only if it still has the ui1 marker (so we never overwrite unknown code).
+function Add-Overwrite([string]$rel, [string]$mustHave, [string]$doneMarker, [string]$content) {
+  $full = Join-Path $root $rel
+  if (-not (Test-Path -LiteralPath $full)) { $script:problems += "$rel : file not found"; return }
+  $raw = [System.IO.File]::ReadAllText($full)
+  if ($raw.Contains($doneMarker)) { Write-Host "  [skip] $rel already patched" -ForegroundColor DarkGray; return }
+  if (-not $raw.Contains($mustHave)) { $script:problems += "$rel : not in the expected state (run ui1.ps1 first). Missing: $mustHave"; return }
+  $script:plan[$rel] = $content.Replace("`r`n", "`n").Replace("`n", "`r`n")
+}
+
 function Add-NewFile([string]$rel, [string]$content) {
   $full = Join-Path $root $rel
   if (Test-Path -LiteralPath $full) { Write-Host "  [skip] $rel already exists" -ForegroundColor DarkGray; return }
   $script:newFiles[$rel] = $content.Replace("`r`n", "`n").Replace("`n", "`r`n")
 }
 
-Write-Host "=== change25: Terminal module ===" -ForegroundColor Cyan
-$nf0 = @'
-// Command line for the admin. Everything here works on the same saved data as the pages,
-// so a command and a button click do exactly the same thing.
+Write-Host "=== ui2: Settings hub ===" -ForegroundColor Cyan
 
-import { SLOT_ORDER, adState, checkAd, dateLabel as adDate, loadAds, saveAds, type Ad, type AdSlot } from "@/lib/ads";
-import { buildBackup } from "@/lib/backup";
-import { loadDatasets } from "@/lib/datasets";
-import {
-  PLATFORM_LABEL,
-  checkDownload,
-  dateLabel as dlDate,
-  deleteFile,
-  formatSize,
-  loadDownloads,
-  platformOf,
-  saveDownloads,
-  type DownloadItem,
-  type Platform,
-} from "@/lib/downloads";
-import { FEATURES, loadDraft, loadLive, saveDraft } from "@/lib/features";
-import { loadMedia } from "@/lib/media";
-import {
-  discardDrafts,
-  loadPending,
-  loadStore,
-  nextVersion,
-  publishDrafts,
-  saveStore,
-  todayLabel,
-  type Release,
-  type Store,
-} from "@/lib/releases";
-import { BASE_DOMAIN, STATUS_LABEL, checkSub, dateLabel as shopDate, loadShops, saveShops, slugify, type Shop, type ShopStatus } from "@/lib/shops";
-import { captureLive, saveSnapshot } from "@/lib/snapshots";
-import { ROLES, activeOwners, checkEmail, loadUsers, nameFromEmail, saveUsers, type Role, type User, type UserStatus } from "@/lib/users";
-
-export type Line = { kind: "cmd" | "out" | "ok" | "err" | "info"; text: string };
-
-export const WELCOME: Line[] = [
-  { kind: "info", text: "SaleProof admin terminal. Type a command and press Enter." },
-  { kind: "info", text: "Try:  help   |   stats   |   list shops   |   pending" },
-];
-
-const out = (text: string): Line => ({ kind: "out", text });
-const ok = (text: string): Line => ({ kind: "ok", text });
-const err = (text: string): Line => ({ kind: "err", text });
-const info = (text: string): Line => ({ kind: "info", text });
-
-// ---- reading the command ----
-
-type Tok = { t: string; q: boolean };
-
-function tokenize(line: string): Tok[] {
-  const toks: Tok[] = [];
-  let cur = "";
-  let quote = "";
-  let has = false;
-  for (const ch of line) {
-    if (quote) {
-      if (ch === quote) quote = "";
-      else cur += ch;
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-      has = true;
-    } else if (/\s/.test(ch)) {
-      if (has || cur) toks.push({ t: cur, q: has });
-      cur = "";
-      has = false;
-    } else {
-      cur += ch;
-    }
-  }
-  if (has || cur) toks.push({ t: cur, q: has });
-  return toks;
-}
-
-const KEYS = ["name", "title", "city", "sub", "link", "text", "slot", "start", "end", "version", "desc", "platform", "role", "image", "email"];
-
-function parseArgs(toks: Tok[]): { pos: string[]; opt: Record<string, string>; yes: boolean } {
-  const pos: string[] = [];
-  const opt: Record<string, string> = {};
-  let yes = false;
-  for (let i = 0; i < toks.length; i++) {
-    const k = toks[i];
-    const low = k.t.toLowerCase();
-    if (!k.q && (low === "--yes" || low === "-y")) {
-      yes = true;
-    } else if (!k.q && KEYS.includes(low) && i + 1 < toks.length) {
-      opt[low] = toks[i + 1].t;
-      i += 1;
-    } else {
-      pos.push(k.t);
-    }
-  }
-  return { pos, opt, yes };
-}
-
-const NOUNS: Record<string, string> = {
-  shop: "shop", shops: "shop", ad: "ad", ads: "ad", download: "download", downloads: "download",
-  feature: "feature", features: "feature", user: "user", users: "user",
-};
-const VERBS = ["add", "new", "create", "remove", "delete", "rm", "pause", "resume", "live", "show", "hide", "edit", "set", "on", "off", "enable", "disable", "role"];
-
-function find<T>(items: T[], ref: string, keys: (x: T) => string[]): { item?: T; error?: string } {
-  const r = ref.trim().toLowerCase();
-  if (!r) return { error: "Tell me which one (name, id or address)." };
-  const exact = items.filter((x) => keys(x).some((k) => k.toLowerCase() === r));
-  if (exact.length === 1) return { item: exact[0] };
-  const part = exact.length > 1 ? exact : items.filter((x) => keys(x).some((k) => k.toLowerCase().includes(r)));
-  if (part.length === 1) return { item: part[0] };
-  if (part.length === 0) return { error: 'Nothing matches "' + ref + '". Try: list.' };
-  return { error: 'More than one match for "' + ref + '": ' + part.slice(0, 5).map((x) => keys(x)[0]).join(", ") + ". Be more specific." };
-}
-
-function pad(s: string, n: number): string {
-  return s.length >= n ? s.slice(0, n - 1) + " " : s + " ".repeat(n - s.length);
-}
-
-// ---- help ----
-
-const HELP: string[] = [
-  "Basics",
-  "  stats                         numbers for everything",
-  "  pending                       what is waiting in Publish Center",
-  "  publish [note]                publish all drafts   |   discard --yes   throw drafts away",
-  "  list shops|ads|downloads|users|features|media|datasets|releases [text]",
-  "  backup                        download a backup file   |   clear   clean the screen",
-  "Shops",
-  '  shop add "Ali Traders" city Lahore [sub ali-traders]',
-  "  shop live|pause|resume <shop>      shop edit <shop> name \"..\" city \"..\" sub ..",
-  "  shop remove <shop> --yes",
-  "Ads",
-  '  ad add "Eid sale" link https://example.com [text "..."] [slot top|inline|detail] [start 2026-12-10] [end 2026-12-20]',
-  "  ad pause|resume <ad>               ad remove <ad> --yes",
-  "Downloads (files must be uploaded on the App Downloads page; links work here)",
-  '  download add "Windows app" link https://example.com/app.exe [version 1.0.0] [desc "..."] [platform windows]',
-  "  download hide|show <download>      download remove <download> --yes",
-  "Features (go into Publish Center as drafts)",
-  "  feature on|off <name>              feature list",
-  "Users",
-  "  user add name@mail.com [role Editor] [name \"Sara\"]      user role <email> Owner|Editor|Viewer",
-  "  user disable|enable <email>        user remove <email> --yes",
-  "You can write the words either way round: 'shop pause ali' or 'pause shop ali'.",
-];
-
-// ---- commands ----
-
-function stats(): Line[] {
-  const shops = loadShops();
-  const ads = loadAds();
-  const dls = loadDownloads();
-  const users = loadUsers();
-  const store = loadStore();
-  const cnt = (s: ShopStatus) => shops.filter((x) => x.status === s).length;
-  return [
-    out("Shops        " + shops.length + "  (live " + cnt("live") + ", pending " + cnt("pending") + ", paused " + cnt("paused") + ")"),
-    out("Ads          " + ads.length + "  (running " + ads.filter((a) => adState(a) === "live").length + ")"),
-    out("Downloads    " + dls.length + "  (visible " + dls.filter((d) => d.active && d.published !== false).length + ")"),
-    out("Admin users  " + users.length + "  (active " + users.filter((u) => u.status === "active").length + ")"),
-    out("Media files  " + loadMedia().length + "     Data sets  " + loadDatasets().length),
-    out("Drafts       " + loadPending().length + " waiting     Live version  " + store.live),
-  ];
-}
-
-function listCmd(what: string, filter: string): Line[] {
-  const f = filter.trim().toLowerCase();
-  const has = (...v: string[]) => !f || v.some((x) => x.toLowerCase().includes(f));
-  const lines: Line[] = [];
-  switch (what) {
-    case "shop": {
-      for (const s of loadShops()) if (has(s.name, s.sub, s.city, s.status)) lines.push(out(pad(s.sub, 20) + pad(s.name, 24) + pad(s.city, 14) + STATUS_LABEL[s.status]));
-      break;
-    }
-    case "ad": {
-      for (const a of loadAds()) if (has(a.title, a.slot, adState(a))) lines.push(out(pad(a.title, 28) + pad(a.slot, 8) + adState(a)));
-      break;
-    }
-    case "download": {
-      for (const d of loadDownloads()) {
-        if (has(d.title, d.version, PLATFORM_LABEL[d.platform])) {
-          const state = d.published === false ? "draft" : d.active ? "visible" : "hidden";
-          lines.push(out(pad(d.title, 28) + pad(PLATFORM_LABEL[d.platform], 14) + pad(d.source === "file" ? formatSize(d.size) : "link", 10) + state));
-        }
-      }
-      break;
-    }
-    case "user": {
-      for (const u of loadUsers()) if (has(u.name, u.email, u.role, u.status)) lines.push(out(pad(u.email, 30) + pad(u.name, 16) + pad(u.role, 8) + u.status));
-      break;
-    }
-    case "feature": {
-      const live = loadLive();
-      const draft = loadDraft();
-      for (const ft of FEATURES) {
-        if (!has(ft.key, ft.label, ft.group)) continue;
-        const v = ft.key in draft ? draft[ft.key] : live[ft.key];
-        lines.push(out(pad(ft.key, 18) + pad(ft.label, 28) + (v ? "ON " : "OFF") + (ft.key in draft && draft[ft.key] !== live[ft.key] ? "  (draft)" : "")));
-      }
-      break;
-    }
-    case "media": {
-      for (const m of loadMedia()) if (has(m.name, m.kind)) lines.push(out(pad(m.name, 32) + pad(m.kind, 8) + formatSize(m.size)));
-      break;
-    }
-    case "dataset": {
-      for (const d of loadDatasets()) if (has(d.name, d.layout)) lines.push(out(pad(d.name, 28) + pad(d.layout, 14) + d.rows.length + " rows" + (d.published ? "" : "  (draft)")));
-      break;
-    }
-    case "release": {
-      const st = loadStore();
-      for (const r of st.list) if (has(r.version, r.scope)) lines.push(out(pad(r.version, 10) + pad(r.date, 14) + (r.version === st.live ? "LIVE  " : "      ") + r.scope));
-      break;
-    }
-    default:
-      return [err("List what? shops, ads, downloads, users, features, media, datasets or releases.")];
-  }
-  return lines.length > 0 ? lines : [info("Nothing found.")];
-}
-
-function shopCmd(verb: string, a: ReturnType<typeof parseArgs>): Line[] {
-  const shops = loadShops();
-  const ref = a.pos.join(" ");
-  if (verb === "add" || verb === "new" || verb === "create") {
-    const name = (a.opt.name ?? ref).trim();
-    if (name.length < 2) return [err('Give the shop a name, for example: shop add "Ali Traders" city Lahore')];
-    const sub = (a.opt.sub ?? slugify(name)).toLowerCase();
-    const bad = checkSub(sub, shops);
-    if (bad) return [err(bad)];
-    const shop: Shop = { id: "s" + Date.now(), name, city: a.opt.city?.trim() || "-", sub, status: "pending", created: shopDate() };
-    if (!saveShops([shop, ...shops])) return [err("Could not save (storage full or blocked).")];
-    return [ok(sub + "." + BASE_DOMAIN + " added as Pending. Say: shop live " + sub)];
-  }
-  const f = find(shops, ref, (s) => [s.sub, s.name, s.id]);
-  if (!f.item) return [err(f.error ?? "Not found.")];
-  const s = f.item;
-  const setStatus = (status: ShopStatus): Line[] => {
-    if (!saveShops(shops.map((x) => (x.id === s.id ? { ...x, status } : x)))) return [err("Could not save.")];
-    return [ok(s.name + " is now " + STATUS_LABEL[status] + ".")];
-  };
-  switch (verb) {
-    case "live":
-    case "resume":
-      return setStatus("live");
-    case "pause":
-      return setStatus("paused");
-    case "remove":
-    case "delete":
-    case "rm":
-      if (!a.yes) return [err("This removes " + s.name + ". Run again with --yes to confirm.")];
-      saveShops(shops.filter((x) => x.id !== s.id));
-      return [ok(s.name + " removed.")];
-    case "edit":
-    case "set": {
-      const name = (a.opt.name ?? s.name).trim();
-      const sub = (a.opt.sub ?? s.sub).toLowerCase();
-      const bad = checkSub(sub, shops.filter((x) => x.id !== s.id));
-      if (bad) return [err(bad)];
-      saveShops(shops.map((x) => (x.id === s.id ? { ...x, name, city: a.opt.city?.trim() || x.city, sub } : x)));
-      return [ok(name + " updated." + (sub !== s.sub ? " Address changed: export site data again." : ""))];
-    }
-    default:
-      return [err("Shop commands: add, live, pause, resume, edit, remove.")];
-  }
-}
-
-function adCmd(verb: string, a: ReturnType<typeof parseArgs>): Line[] {
-  const ads = loadAds();
-  const ref = a.pos.join(" ");
-  if (verb === "add" || verb === "new" || verb === "create") {
-    const title = (a.opt.title ?? ref).trim();
-    const slot = (a.opt.slot ?? "top").toLowerCase() as AdSlot;
-    if (!SLOT_ORDER.includes(slot)) return [err("Slot must be: " + SLOT_ORDER.join(", ") + ".")];
-    const f = { title, link: a.opt.link ?? "", image: a.opt.image ?? "", start: a.opt.start ?? "", end: a.opt.end ?? "" };
-    const bad = checkAd(f);
-    if (bad) return [err(bad)];
-    const ad: Ad = {
-      id: "a" + Date.now(), title, text: a.opt.text ?? "", image: f.image, link: f.link.trim(), slot, target: [],
-      start: f.start, end: f.end, active: true, created: adDate(),
-    };
-    if (!saveAds([ad, ...ads])) return [err("Could not save.")];
-    return [ok('Ad "' + title + '" created for ' + slot + ", every shop. Use Export site data to send it to the client.")];
-  }
-  const f = find(ads, ref, (x) => [x.title, x.id]);
-  if (!f.item) return [err(f.error ?? "Not found.")];
-  const ad = f.item;
-  switch (verb) {
-    case "pause":
-    case "hide":
-      saveAds(ads.map((x) => (x.id === ad.id ? { ...x, active: false } : x)));
-      return [ok(ad.title + " paused.")];
-    case "resume":
-    case "show":
-      saveAds(ads.map((x) => (x.id === ad.id ? { ...x, active: true } : x)));
-      return [ok(ad.title + " is active again.")];
-    case "remove":
-    case "delete":
-    case "rm":
-      if (!a.yes) return [err("This removes the ad " + ad.title + ". Run again with --yes to confirm.")];
-      saveAds(ads.filter((x) => x.id !== ad.id));
-      return [ok(ad.title + " removed.")];
-    default:
-      return [err("Ad commands: add, pause, resume, remove.")];
-  }
-}
-
-async function downloadCmd(verb: string, a: ReturnType<typeof parseArgs>): Promise<Line[]> {
-  const list = loadDownloads();
-  const ref = a.pos.join(" ");
-  if (verb === "add" || verb === "new" || verb === "create") {
-    const title = (a.opt.title ?? ref).trim();
-    const link = (a.opt.link ?? "").trim();
-    const bad = checkDownload({ title, source: "link", link, hasFile: false });
-    if (bad) return [err(bad + " (Files are uploaded on the App Downloads page.)")];
-    const want = (a.opt.platform ?? "").toLowerCase() as Platform;
-    if (a.opt.platform && !(want in PLATFORM_LABEL)) return [err("Platform must be: " + Object.keys(PLATFORM_LABEL).join(", ") + ".")];
-    const item: DownloadItem = {
-      id: "d" + Date.now(), title, desc: a.opt.desc ?? "", version: a.opt.version ?? "",
-      platform: a.opt.platform ? want : platformOf(link.split("?")[0]), source: "link", fileName: "", originalName: "",
-      size: 0, url: link, active: true, published: false, created: dlDate(),
-    };
-    if (!saveDownloads([item, ...list])) return [err("Could not save.")];
-    return [ok('Download "' + title + '" added as a draft. Say: publish')];
-  }
-  const f = find(list, ref, (x) => [x.title, x.id]);
-  if (!f.item) return [err(f.error ?? "Not found.")];
-  const d = f.item;
-  switch (verb) {
-    case "hide":
-    case "pause":
-      saveDownloads(list.map((x) => (x.id === d.id ? { ...x, active: false } : x)));
-      return [ok(d.title + " hidden.")];
-    case "show":
-    case "resume":
-      saveDownloads(list.map((x) => (x.id === d.id ? { ...x, active: true } : x)));
-      return [ok(d.title + " is visible again.")];
-    case "remove":
-    case "delete":
-    case "rm":
-      if (!a.yes) return [err("This removes " + d.title + ". Run again with --yes to confirm.")];
-      if (d.source === "file") await deleteFile(d.id);
-      saveDownloads(list.filter((x) => x.id !== d.id));
-      return [ok(d.title + " removed.")];
-    default:
-      return [err("Download commands: add, hide, show, remove.")];
-  }
-}
-
-function featureCmd(verb: string, a: ReturnType<typeof parseArgs>): Line[] {
-  if (verb === "list") return listCmd("feature", a.pos.join(" "));
-  if (verb !== "on" && verb !== "off" && verb !== "enable" && verb !== "disable") return [err("Feature commands: on <name>, off <name>, list.")];
-  const value = verb === "on" || verb === "enable";
-  const f = find(FEATURES, a.pos.join(" "), (x) => [x.key, x.label]);
-  if (!f.item) return [err(f.error ?? "Not found.")];
-  if (!saveDraft({ ...loadDraft(), [f.item.key]: value })) return [err("Could not save.")];
-  return [ok(f.item.label + " set to " + (value ? "ON" : "OFF") + " as a draft. Say: publish")];
-}
-
-function userCmd(verb: string, a: ReturnType<typeof parseArgs>): Line[] {
-  const users = loadUsers();
-  if (verb === "add" || verb === "new" || verb === "invite") {
-    const email = (a.opt.email ?? a.pos[0] ?? "").trim().toLowerCase();
-    const bad = checkEmail(email, users);
-    if (bad) return [err(bad)];
-    const roleWord = (a.opt.role ?? "Editor").toLowerCase();
-    const role = ROLES.find((r) => r.toLowerCase() === roleWord);
-    if (!role) return [err("Role must be Owner, Editor or Viewer.")];
-    const user: User = { id: "u" + Date.now(), name: (a.opt.name ?? "").trim() || nameFromEmail(email), email, role, status: "invited", last: "-" };
-    if (!saveUsers([user, ...users])) return [err("Could not save.")];
-    return [ok(email + " added as " + role + " (invited).")];
-  }
-  const f = find(users, a.pos[0] ?? "", (u) => [u.email, u.name]);
-  if (!f.item) return [err(f.error ?? "Not found.")];
-  const u = f.item;
-  const lastOwner = u.role === "Owner" && u.status === "active" && activeOwners(users) <= 1;
-  const LAST = "At least one active Owner is required. Make someone else an Owner first.";
-  const setStatus = (status: UserStatus): Line[] => {
-    if (lastOwner && status !== "active") return [err(LAST)];
-    saveUsers(users.map((x) => (x.id === u.id ? { ...x, status } : x)));
-    return [ok(u.email + " is now " + status + ".")];
-  };
-  switch (verb) {
-    case "disable":
-    case "pause":
-      return setStatus("disabled");
-    case "enable":
-    case "resume":
-      return setStatus("active");
-    case "role": {
-      const role: Role | undefined = ROLES.find((r) => r.toLowerCase() === (a.pos[1] ?? "").toLowerCase());
-      if (!role) return [err("Usage: user role <email> Owner|Editor|Viewer")];
-      if (lastOwner && role !== "Owner") return [err(LAST)];
-      saveUsers(users.map((x) => (x.id === u.id ? { ...x, role } : x)));
-      return [ok(u.email + " is now " + role + ".")];
-    }
-    case "remove":
-    case "delete":
-    case "rm":
-      if (lastOwner) return [err(LAST)];
-      if (!a.yes) return [err("This removes " + u.email + ". Run again with --yes to confirm.")];
-      saveUsers(users.filter((x) => x.id !== u.id));
-      return [ok(u.email + " removed.")];
-    default:
-      return [err("User commands: add, role, disable, enable, remove.")];
-  }
-}
-
-function publishCmd(note: string): Line[] {
-  const pending = loadPending();
-  if (pending.length === 0) return [info("Nothing to publish.")];
-  const store = loadStore();
-  const version = nextVersion(store.list);
-  const rel: Release = { version, scope: note.trim() || pending.map((p) => p.title).join(", "), items: pending.length, date: todayLabel() };
-  const next: Store = { list: [rel, ...store.list], live: version };
-  if (!saveStore(next)) return [err("Could not publish (storage blocked or full).")];
-  publishDrafts();
-  const saved = saveSnapshot(captureLive(version));
-  const lines: Line[] = [ok(version + " is live (" + pending.length + " change" + (pending.length === 1 ? "" : "s") + "). Simulated for now.")];
-  if (!saved) lines.push(err("Rollback data could not be saved (storage full)."));
-  return lines;
-}
-
-async function backupCmd(): Promise<Line[]> {
-  const r = await buildBackup(false);
-  const blob = new Blob([JSON.stringify(r.backup)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "saleproof-admin-backup-" + new Date().toISOString().slice(0, 10) + ".json";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-  return [ok("Backup downloaded (" + formatSize(blob.size) + ", without uploaded files).")];
-}
-
-export async function runCommand(line: string): Promise<Line[]> {
-  const toks = tokenize(line);
-  if (toks.length === 0) return [];
-  let first = toks[0].t.toLowerCase();
-  let rest = toks.slice(1);
-  if (first === "ls") first = "list";
-
-  // "pause shop ali" -> "shop pause ali"
-  if (VERBS.includes(first) && rest.length > 0 && !rest[0].q && NOUNS[rest[0].t.toLowerCase()]) {
-    const noun = rest[0].t.toLowerCase();
-    rest = [{ t: first, q: false }, ...rest.slice(1)];
-    first = noun;
-  }
-  const noun = NOUNS[first];
-
-  switch (first) {
-    case "help":
-    case "?":
-      return HELP.map((t) => (t.startsWith("  ") || t.startsWith("You ") ? out(t) : info(t)));
-    case "stats":
-    case "status":
-      return stats();
-    case "pending":
-      return loadPending().length === 0 ? [info("Nothing waiting.")] : loadPending().map((p) => out(p.title + "   (" + p.meta + ")"));
-    case "publish":
-      return publishCmd(rest.map((t) => t.t).join(" "));
-    case "discard": {
-      if (!parseArgs(rest).yes) return [err("This throws away all drafts. Run again with --yes to confirm.")];
-      discardDrafts();
-      return [ok("All drafts discarded.")];
-    }
-    case "backup":
-      return backupCmd();
-    case "list": {
-      const what = (rest[0]?.t ?? "").toLowerCase();
-      const key = NOUNS[what] ?? (what === "media" ? "media" : what === "datasets" || what === "dataset" ? "dataset" : what === "releases" || what === "release" ? "release" : what);
-      return listCmd(key, rest.slice(1).map((t) => t.t).join(" "));
-    }
-  }
-
-  if (noun) {
-    const verb = (rest[0]?.t ?? "").toLowerCase();
-    const a = parseArgs(rest.slice(1));
-    if (!verb) return [err("What should I do with " + first + "? Type help.")];
-    if (noun === "shop") return shopCmd(verb, a);
-    if (noun === "ad") return adCmd(verb, a);
-    if (noun === "download") return downloadCmd(verb, a);
-    if (noun === "feature") return featureCmd(verb, a);
-    if (noun === "user") return userCmd(verb, a);
-  }
-  return [err('I did not understand "' + line.trim() + '". Type help to see what you can do.')];
-}
-'@
-Add-NewFile "src\lib\terminal.ts" $nf0
+# ---------- NEW: src\components\SettingRow.tsx ----------
 $nf1 = @'
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { WELCOME, runCommand, type Line } from "@/lib/terminal";
+import type { ReactNode } from "react";
 
-const EXAMPLES = ["help", "stats", "list shops", "pending", 'shop add "New Shop" city Lahore', "feature off downloads", "publish"];
-
-export default function Terminal() {
-  const [lines, setLines] = useState<Line[]>(WELCOME);
-  const [value, setValue] = useState("");
-  const [history, setHistory] = useState<string[]>([]);
-  const [pos, setPos] = useState(-1);
-  const [busy, setBusy] = useState(false);
-  const endRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [lines]);
-
-  async function submit() {
-    const cmd = value.trim();
-    if (!cmd || busy) return;
-    setValue("");
-    setPos(-1);
-    setHistory((h) => [cmd, ...h].slice(0, 50));
-    const low = cmd.toLowerCase();
-    if (low === "clear" || low === "cls") {
-      setLines([]);
-      return;
-    }
-    setLines((l) => [...l, { kind: "cmd", text: cmd }]);
-    setBusy(true);
-    let res: Line[];
-    try {
-      res = await runCommand(cmd);
-    } catch {
-      res = [{ kind: "err", text: "Something went wrong while running that command." }];
-    }
-    setLines((l) => [...l, ...res]);
-    setBusy(false);
-    inputRef.current?.focus();
-  }
-
-  function onKey(ev: React.KeyboardEvent<HTMLInputElement>) {
-    if (ev.key === "Enter") {
-      ev.preventDefault();
-      void submit();
-    } else if (ev.key === "ArrowUp") {
-      ev.preventDefault();
-      const n = Math.min(pos + 1, history.length - 1);
-      if (n >= 0) {
-        setPos(n);
-        setValue(history[n]);
-      }
-    } else if (ev.key === "ArrowDown") {
-      ev.preventDefault();
-      const n = pos - 1;
-      setPos(n);
-      setValue(n >= 0 ? history[n] : "");
-    }
-  }
-
+// One row in a settings list: title, short description, On/Off badge and a control on the right.
+// Use it everywhere a setting has a switch, so all settings look and behave the same.
+export default function SettingRow({
+  title,
+  desc,
+  on,
+  details,
+  control,
+}: {
+  title: string;
+  desc: string;
+  on: boolean;
+  details?: ReactNode;
+  control: ReactNode;
+}) {
   return (
-    <div className="card">
-      <div className="term-box" onClick={() => inputRef.current?.focus()}>
-        {lines.map((l, i) => (
-          <div key={i} className={"term-line term-" + l.kind}>
-            {l.kind === "cmd" ? "> " : ""}{l.text}
-          </div>
-        ))}
-        <div className="term-row">
-          <span className="term-prompt">saleproof&gt;</span>
-          <input
-            ref={inputRef}
-            className="term-input"
-            value={value}
-            disabled={busy}
-            onChange={(ev) => setValue(ev.target.value)}
-            onKeyDown={onKey}
-            aria-label="Terminal command"
-            spellCheck={false}
-            autoComplete="off"
-            autoFocus
-          />
-        </div>
-        <div ref={endRef} />
+    <li className="feat-row">
+      <div className="feat-text">
+        <strong>{title}</strong>
+        <span className="muted">{desc}</span>
+        {details}
       </div>
-      <div className="term-examples">
-        <span className="muted">Examples (click to fill):</span>
-        {EXAMPLES.map((e) => (
-          <button key={e} type="button" className="btn" onClick={() => { setValue(e); inputRef.current?.focus(); }}>
-            {e}
-          </button>
-        ))}
-      </div>
-    </div>
+      <span className={"badge " + (on ? "badge-live" : "badge-muted")}>{on ? "On" : "Off"}</span>
+      {control}
+    </li>
   );
 }
 '@
-Add-NewFile "src\components\Terminal.tsx" $nf1
-$nf2 = @'
-import PageHeader from "@/components/PageHeader";
-import Terminal from "@/components/Terminal";
+Add-NewFile "src\components\SettingRow.tsx" $nf1
 
-export default function TerminalPage() {
+# ---------- NEW: src\components\SettingsHub.tsx ----------
+$nf2 = @'
+"use client";
+
+import { useEffect, useState, type KeyboardEvent } from "react";
+import AdminUsers from "@/components/AdminUsers";
+import BackupRestore from "@/components/BackupRestore";
+import FeatureToggles from "@/components/FeatureToggles";
+import Integrations from "@/components/Integrations";
+import PageAccess from "@/components/PageAccess";
+import SettingsModules from "@/components/SettingsModules";
+import { canOpen, useRole } from "@/lib/permissions";
+
+type TabId = "tools" | "features" | "team" | "integrations" | "backup";
+
+// "path" is the page this tab used to live on. It decides who may see the tab.
+const TABS: { id: TabId; label: string; desc: string; path: string }[] = [
+  { id: "tools", label: "Optional tools", desc: "Turn extra admin tools on or off. Tools that are off disappear from the sidebar and your data is kept.", path: "/settings" },
+  { id: "features", label: "Client features", desc: "Turn features on or off on the client site. Changes are saved as a draft until you publish.", path: "/feature-toggles" },
+  { id: "team", label: "Team & access", desc: "Manage admin accounts, roles and which pages each role can open.", path: "/admin-users" },
+  { id: "integrations", label: "Integrations", desc: "Payment, login, ads, messaging, storage and backend credentials.", path: "/integrations" },
+  { id: "backup", label: "Backup & Restore", desc: "Save everything from this admin to a file, or bring it back from one.", path: "/backup" },
+];
+
+function panel(id: TabId) {
+  if (id === "tools") return <SettingsModules />;
+  if (id === "features") return <FeatureToggles />;
+  if (id === "team") return (
+    <>
+      <AdminUsers />
+      <PageAccess />
+    </>
+  );
+  if (id === "integrations") return <Integrations />;
+  return <BackupRestore />;
+}
+
+export default function SettingsHub() {
+  const role = useRole();
+  const [current, setCurrent] = useState<TabId>("tools");
+  const [seen, setSeen] = useState<Record<string, boolean>>({ tools: true });
+
+  // Open the tab named in the address (?tab=team) so a link can point straight to it.
+  useEffect(() => {
+    const want = new URLSearchParams(window.location.search).get("tab");
+    const hit = TABS.find((t) => t.id === want);
+    if (hit) {
+      setCurrent(hit.id);
+      setSeen((s) => ({ ...s, [hit.id]: true }));
+    }
+  }, []);
+
+  const allowed = TABS.filter((t) => canOpen(role, t.path));
+  const active: TabId = allowed.some((t) => t.id === current) ? current : "tools";
+
+  function pick(id: TabId) {
+    setCurrent(id);
+    setSeen((s) => ({ ...s, [id]: true }));
+    try {
+      window.history.replaceState(null, "", id === "tools" ? "/settings" : "/settings?tab=" + id);
+    } catch {
+      /* the address is only a convenience */
+    }
+  }
+
+  function onKey(e: KeyboardEvent<HTMLDivElement>) {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    e.preventDefault();
+    const i = allowed.findIndex((t) => t.id === active);
+    const next = allowed[(i + (e.key === "ArrowRight" ? 1 : allowed.length - 1)) % allowed.length];
+    pick(next.id);
+    document.getElementById("settings-tab-" + next.id)?.focus();
+  }
+
   return (
     <>
-      <PageHeader title="Terminal" desc="Type commands instead of clicking buttons. Type help to see them all." />
-      <Terminal />
+      <div className="tabs settings-tabs" role="tablist" aria-label="Settings sections" onKeyDown={onKey}>
+        {allowed.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            id={"settings-tab-" + t.id}
+            aria-selected={active === t.id}
+            aria-controls={"settings-panel-" + t.id}
+            tabIndex={active === t.id ? 0 : -1}
+            className={"tab" + (active === t.id ? " active" : "")}
+            onClick={() => pick(t.id)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {allowed.map((t) =>
+        seen[t.id] || active === t.id ? (
+          <div key={t.id} role="tabpanel" id={"settings-panel-" + t.id} aria-labelledby={"settings-tab-" + t.id} hidden={active !== t.id}>
+            <p className="muted settings-intro">{t.desc}</p>
+            {panel(t.id)}
+          </div>
+        ) : null,
+      )}
     </>
   );
 }
 '@
-Add-NewFile "src\app\(dashboard)\terminal\page.tsx" $nf2
-$p0_0o = @'
-      { href: "/backup", label: "Backup & Restore"
-'@
-$p0_0n = @'
-      { href: "/terminal", label: "Terminal", desc: "Type commands instead of clicking buttons.", icon: "terminal" },
-      { href: "/backup", label: "Backup & Restore"
-'@
-Add-Patch "src\lib\nav.ts" 'href: "/terminal"' @(
-  ,@($p0_0o, $p0_0n)
-)
-$p1_0o = @'
-  download: "M12 4v12M7 11l5 5 5-5M4 20h16",
-'@
-$p1_0n = @'
-  download: "M12 4v12M7 11l5 5 5-5M4 20h16",
-  terminal: "M4 17l6-6-6-6M12 19h8",
-'@
-Add-Patch "src\components\Icon.tsx" '  terminal: "' @(
-  ,@($p1_0o, $p1_0n)
-)
-$p2_0o = @'
-export const OWNER_ONLY: string[] = ["/admin-users", "/integrations", "/backup"];
-'@
-$p2_0n = @'
-export const OWNER_ONLY: string[] = ["/admin-users", "/integrations", "/backup", "/terminal"];
-'@
-Add-Patch "src\lib\permissions.ts" '"/terminal"' @(
-  ,@($p2_0o, $p2_0n)
-)
-$p3_0o = ''
-$p3_0n = @'
+Add-NewFile "src\components\SettingsHub.tsx" $nf2
 
-/* terminal */
-.term-box { background: #0f172a; color: #e2e8f0; border-radius: 10px; padding: 14px 16px; min-height: 360px; max-height: 60vh; overflow: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.55; cursor: text; }
-.term-line { white-space: pre-wrap; word-break: break-word; }
-.term-cmd { color: #93c5fd; }
-.term-ok { color: #86efac; }
-.term-err { color: #fca5a5; }
-.term-info { color: #94a3b8; }
-.term-row { display: flex; align-items: center; gap: 8px; }
-.term-prompt { color: #fbbf24; white-space: nowrap; }
-.term-input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; color: #f8fafc; font: inherit; padding: 2px 0; }
-.term-examples { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+# ---------- OVERWRITE: src\components\SettingsModules.tsx (grouped by category, uses SettingRow) ----------
+$ow1 = @'
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import SettingRow from "@/components/SettingRow";
+import { MODULES, MODULE_CATEGORIES, blockersFor, moduleOfPath, setModule, useModules, type OptionalModule } from "@/lib/modules";
+import { NAV } from "@/lib/nav";
+import { useRole } from "@/lib/permissions";
+
+// Built from the sidebar list, so it never goes out of date: every page that is not an optional tool.
+const ALWAYS = NAV.filter((n) => !moduleOfPath(n.href)).map((n) => n.label);
+
+export default function SettingsModules() {
+  const modules = useModules();
+  const role = useRole();
+  const canChange = role === "Owner";
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [blocked, setBlocked] = useState<{ id: string; reasons: string[] } | null>(null);
+  const [msg, setMsg] = useState("");
+
+  function turnOn(m: OptionalModule) {
+    setModule(m.id, true);
+    setBlocked(null);
+    setConfirmId(null);
+    setMsg(m.label + " is on. You can find it in the sidebar.");
+  }
+
+  function askOff(m: OptionalModule) {
+    const reasons = blockersFor(m.id);
+    setMsg("");
+    if (reasons.length > 0) {
+      setBlocked({ id: m.id, reasons });
+      setConfirmId(null);
+      return;
+    }
+    setBlocked(null);
+    setConfirmId(m.id);
+  }
+
+  function turnOff(m: OptionalModule) {
+    setModule(m.id, false);
+    setConfirmId(null);
+    setMsg(m.label + " is off. Your data is kept and the live client site does not change.");
+  }
+
+  const onCount = MODULES.filter((m) => modules.isOn(m.id)).length;
+
+  return (
+    <>
+      <div className="card">
+        <div className="card-head">
+          <div>
+            <h3>Optional tools</h3>
+            <span className="muted">Turn on only what you use. Tools that are off disappear from the sidebar. Your data is always kept.</span>
+          </div>
+          {modules.ready ? <span className="muted settings-count">{onCount} of {MODULES.length} on</span> : null}
+        </div>
+
+        {!modules.ready ? (
+          <p className="muted">Loading...</p>
+        ) : (
+          MODULE_CATEGORIES.map((cat) => {
+            const list = MODULES.filter((m) => m.category === cat);
+            if (list.length === 0) return null;
+            return (
+              <section key={cat} className="settings-cat" aria-label={cat}>
+                <h4 className="settings-cat-title">{cat}</h4>
+                <ul className="feat-list">
+                  {list.map((m) => {
+                    const on = modules.isOn(m.id);
+                    return (
+                      <SettingRow
+                        key={m.id}
+                        title={m.label}
+                        desc={m.desc}
+                        on={on}
+                        details={
+                          <>
+                            <ul className="module-adds muted">
+                              {m.adds.map((a) => (
+                                <li key={a}>{a}</li>
+                              ))}
+                            </ul>
+                            {blocked && blocked.id === m.id ? (
+                              <span role="alert" className="form-error">
+                                Cannot turn off yet: {blocked.reasons.join(" ")} <Link href="/publish-center">Open Publish Center</Link>
+                              </span>
+                            ) : null}
+                            {confirmId === m.id ? (
+                              <span className="muted">Turn off {m.label}? Your data is kept and the live client site does not change.</span>
+                            ) : null}
+                          </>
+                        }
+                        control={
+                          confirmId === m.id ? (
+                            <>
+                              <button type="button" className="btn btn-danger" onClick={() => turnOff(m)}>Turn off</button>
+                              <button type="button" className="btn" autoFocus onClick={() => setConfirmId(null)}>Cancel</button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={on}
+                              aria-label={m.label}
+                              className={"switch" + (on ? " on" : "")}
+                              disabled={!canChange}
+                              onClick={() => (on ? askOff(m) : turnOn(m))}
+                            >
+                              <span className="knob" />
+                            </button>
+                          )
+                        }
+                      />
+                    );
+                  })}
+                </ul>
+              </section>
+            );
+          })
+        )}
+
+        {!canChange ? <p className="muted notice settings-note">Only Owners can turn tools on or off.</p> : null}
+        {msg ? <p role="status" className="muted notice settings-note">{msg}</p> : null}
+      </div>
+
+      <div className="card" style={{ marginTop: 16 }}>
+        <div className="card-head">
+          <div>
+            <h3>Always available</h3>
+            <span className="muted">These are part of every account and cannot be turned off.</span>
+          </div>
+        </div>
+        <p className="muted" style={{ margin: 0 }}>{ALWAYS.join(", ")}</p>
+      </div>
+    </>
+  );
+}
 '@
-Add-Patch "src\app\globals.css" '/* terminal */' @(
-  ,@($p3_0o, $p3_0n)
+Add-Overwrite "src\components\SettingsModules.tsx" "const ALWAYS = NAV.filter" "import SettingRow" $ow1
+
+# ---------- src\app\(dashboard)\settings\page.tsx ----------
+$p1o = @'
+import SettingsModules from "@/components/SettingsModules";
+'@
+$p1n = @'
+import SettingsHub from "@/components/SettingsHub";
+'@
+$p2o = @'
+desc="Choose which optional tools appear in the admin."
+'@
+$p2n = @'
+desc="Optional tools, client features, team access and system tools in one place."
+'@
+$p3o = @'
+<SettingsModules />
+'@
+$p3n = @'
+<SettingsHub />
+'@
+Add-Patch "src\app\(dashboard)\settings\page.tsx" "SettingsHub" @(
+  ,@($p1o, $p1n)
+  ,@($p2o, $p2n)
+  ,@($p3o, $p3n)
+)
+
+# ---------- src\app\globals.css ----------
+$c1o = @'
+.settings-note { margin: 12px 0 0; }
+'@
+$c1n = @'
+.settings-note { margin: 12px 0 0; }
+
+/* ui2: settings hub */
+.settings-tabs { margin-bottom: 16px; }
+.settings-intro { margin: 0 0 16px; }
+.settings-count { font-size: 13px; white-space: nowrap; }
+.settings-cat + .settings-cat { margin-top: 22px; }
+.settings-cat-title { margin: 0 0 8px; font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+'@
+Add-Patch "src\app\globals.css" "/* ui2: settings hub */" @(
+  ,@($c1o, $c1n)
 )
 
 if ($problems.Count -gt 0) {
   Write-Host "STOPPED. No file was changed." -ForegroundColor Red
   $problems | ForEach-Object { Write-Host "  $_" -ForegroundColor Yellow }
+  Write-Host "Your code is different from what this patch expects. Send me the lines above." -ForegroundColor Yellow
   exit 1
 }
 
 foreach ($rel in $plan.Keys) {
   $full = Join-Path $root $rel
-  $copy = Join-Path $backup ($rel -replace '^\.\.\\saleproof-client', '__client')
+  $copy = Join-Path $backup $rel
   [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $copy))
   Copy-Item -LiteralPath $full -Destination $copy -Force
   [System.IO.File]::WriteAllText($full, $plan[$rel], $utf8)
@@ -715,15 +410,8 @@ cmd /c "npx tsc --noEmit 2>&1"
 if ($LASTEXITCODE -eq 0) { Write-Host "Admin: no TypeScript errors." -ForegroundColor Green }
 else { Write-Host "Admin TypeScript errors above. Send me the output." -ForegroundColor Red }
 
-$client = Join-Path $root "..\saleproof-client"
-if (Test-Path -LiteralPath (Join-Path $client "node_modules")) {
-  Write-Host "TypeScript check (client)..." -ForegroundColor Yellow
-  Push-Location $client
-  cmd /c "npx tsc --noEmit 2>&1"
-  if ($LASTEXITCODE -eq 0) { Write-Host "Client: no TypeScript errors." -ForegroundColor Green }
-  else { Write-Host "Client TypeScript errors above. Send me the output." -ForegroundColor Red }
-  Pop-Location
-}
 if ($plan.Count -gt 0) { Write-Host "Backup: $backup" -ForegroundColor DarkGray }
 Write-Host ""
-Write-Host "Next: open http://localhost:3001/terminal (Owner only) and type: help" -ForegroundColor Cyan
+Write-Host "Next: open http://localhost:3001/settings. You should see 5 tabs (Owner)." -ForegroundColor Cyan
+Write-Host "Try http://localhost:3001/settings?tab=backup to open a tab directly." -ForegroundColor Cyan
+Write-Host "Then ask me for ui3.ps1 (slim sidebar)." -ForegroundColor Cyan

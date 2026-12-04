@@ -1,11 +1,11 @@
 import PageHeader from "@/components/PageHeader";
-import SettingsModules from "@/components/SettingsModules";
+import SettingsHub from "@/components/SettingsHub";
 
 export default function SettingsPage() {
   return (
     <>
-      <PageHeader title="Settings" desc="Choose which optional tools appear in the admin." />
-      <SettingsModules />
+      <PageHeader title="Settings" desc="Optional tools, client features, team access and system tools in one place." />
+      <SettingsHub />
     </>
   );
 }
