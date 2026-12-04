@@ -1,11 +1,13 @@
 import { buildApp } from "./app.ts";
-import { mongoStore } from "./auth/mongoStore.ts";
+import { ensureIndexes, mongoStore } from "./auth/mongoStore.ts";
 import { loadConfig } from "./config.ts";
+import { ensureSiteIndexes, mongoSiteStore } from "./site/mongoStore.ts";
+import { ensureShopIndexes, mongoShopStore } from "./shops/mongoStore.ts";
 import { closeDb, connectDb, pingDb } from "./db.ts";
 
 async function main(): Promise<void> {
   const config = loadConfig();
-  const app = await buildApp(config, { ping: pingDb, store: mongoStore });
+  const app = await buildApp(config, { ping: pingDb, store: mongoStore, admin: mongoStore, shops: mongoShopStore, site: mongoSiteStore });
 
   try {
     await connectDb(config);
@@ -13,6 +15,9 @@ async function main(): Promise<void> {
     // Only the message: the connection string (with password) is never printed.
     throw new Error("Could not connect to MongoDB Atlas: " + (err instanceof Error ? err.message : "unknown error"));
   }
+  await ensureIndexes();
+  await ensureShopIndexes();
+  await ensureSiteIndexes();
   app.log.info("MongoDB connected");
 
   const stop = async () => {

@@ -2,16 +2,24 @@ import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
 import Fastify, { type FastifyError } from "fastify";
+import { adminRoutes } from "./admin/routes.ts";
 import { authRoutes } from "./auth/routes.ts";
-import type { AuthStore } from "./auth/store.ts";
+import type { AdminStore, AuthStore } from "./auth/store.ts";
 import type { Config } from "./config.ts";
+import { siteRoutes } from "./site/routes.ts";
+import type { SiteStore } from "./site/store.ts";
+import { shopRoutes } from "./shops/routes.ts";
+import type { ShopStore } from "./shops/store.ts";
+import { registerGuards } from "./http/guard.ts";
 
-type Deps = { ping: () => Promise<boolean>; store?: AuthStore };
+type Deps = { ping: () => Promise<boolean>; store?: AuthStore; admin?: AdminStore; shops?: ShopStore; site?: SiteStore };
 
 export async function buildApp(config: Pick<Config, "corsOrigins" | "logLevel">, deps: Deps) {
   const app = Fastify({
     logger: { level: config.logLevel, redact: ["req.headers.authorization", "req.headers.cookie"] },
     bodyLimit: 2 * 1024 * 1024,
+    // Unknown fields are refused (400) instead of being silently dropped, so typos are noticed.
+    ajv: { customOptions: { removeAdditional: false } },
   });
 
   await app.register(helmet);
@@ -28,7 +36,13 @@ export async function buildApp(config: Pick<Config, "corsOrigins" | "logLevel">,
     reply.status(404).send({ error: "Not found." });
   });
 
-  if (deps.store) await authRoutes(app, deps.store);
+  if (deps.store) {
+    const guards = registerGuards(app, deps.store);
+    await authRoutes(app, deps.store, guards);
+    if (deps.admin) await adminRoutes(app, deps.store, deps.admin, guards);
+    if (deps.shops) await shopRoutes(app, deps.shops, guards);
+    if (deps.site) await siteRoutes(app, deps.site, guards);
+  }
 
   app.get("/health", async (_req, reply) => {
     const db = await deps.ping();

@@ -2,20 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildApp } from "../src/app.ts";
 import { hashPassword, verifyPassword } from "../src/auth/password.ts";
+import { memoryStore, owner } from "./helpers/memoryStore.mjs";
 
 async function setup() {
-  const user = { id: "u1", email: "o@x.com", name: "O", role: "Owner", active: true, passwordHash: await hashPassword("correct-horse-1") };
-  const sessions = new Map();
-  const store = {
-    findUserByEmail: async (e) => (e === user.email ? user : null),
-    findUserById: async (id) => (id === user.id ? user : null),
-    createSession: async (h, userId, expiresAt) => void sessions.set(h, { userId, expiresAt }),
-    findSession: async (h) => sessions.get(h) ?? null,
-    deleteSession: async (h) => void sessions.delete(h),
-  };
-  const app = await buildApp({ corsOrigins: [], logLevel: "silent" }, { ping: async () => true, store });
+  const mem = await memoryStore([await owner({ id: "u1" })]);
+  const user = mem.users.get("u1");
+  const app = await buildApp({ corsOrigins: [], logLevel: "silent" }, { ping: async () => true, store: mem.store, admin: mem.store });
   const login = (payload) => app.inject({ method: "POST", url: "/auth/login", payload });
-  return { app, user, sessions, login };
+  return { app, user, sessions: mem.sessions, mem, login };
 }
 
 test("password hashing", async () => {
@@ -30,6 +24,7 @@ test("login, me, logout; blocked user loses access", async () => {
   const res = await login({ email: " O@X.com ", password: "correct-horse-1" });
   assert.equal(res.statusCode, 200);
   assert.equal(res.json().user.passwordHash, undefined);
+  assert.ok(user.lastLoginAt instanceof Date, "last login is saved");
   const headers = { authorization: "Bearer " + res.json().token };
   assert.ok(!sessions.has(res.json().token), "raw token is not stored");
   assert.equal((await app.inject({ url: "/auth/me", headers })).statusCode, 200);
@@ -47,5 +42,20 @@ test("bad input is refused and repeated tries are limited", async () => {
   let last = 0;
   for (let i = 0; i < 6; i++) last = (await login({ email: "o@x.com", password: "nope" })).statusCode;
   assert.equal(last, 429);
+  await app.close();
+});
+
+test("change password keeps this session, ends the others, checks the old password", async () => {
+  const { app, sessions, login } = await setup();
+  const a = (await login({ email: "o@x.com", password: "correct-horse-1" })).json().token;
+  const b = (await login({ email: "o@x.com", password: "correct-horse-1" })).json().token;
+  const change = (payload) => app.inject({ method: "POST", url: "/auth/change-password", headers: { authorization: "Bearer " + a }, payload });
+  assert.equal((await change({ current: "wrong", password: "a-brand-new-pass" })).statusCode, 400);
+  assert.equal((await change({ current: "correct-horse-1", password: "short" })).statusCode, 400);
+  assert.equal((await change({ current: "correct-horse-1", password: "a-brand-new-pass" })).statusCode, 204);
+  assert.equal((await app.inject({ url: "/auth/me", headers: { authorization: "Bearer " + a } })).statusCode, 200);
+  assert.equal((await app.inject({ url: "/auth/me", headers: { authorization: "Bearer " + b } })).statusCode, 401);
+  assert.equal(sessions.size, 1);
+  assert.equal((await app.inject({ method: "POST", url: "/auth/change-password", payload: { current: "x", password: "a-brand-new-pass" } })).statusCode, 401);
   await app.close();
 });

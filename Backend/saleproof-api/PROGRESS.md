@@ -1,0 +1,31 @@
+# SaleProof API - progress report
+
+Updated by each change script. Status is only marked Done after tests passed.
+
+| # | Module | Status | Change |
+|---|--------|--------|--------|
+| 0 | Health, config, MongoDB connection, security headers, CORS, rate limit, error handler | Done (before) | - |
+| 0 | Login, /auth/me, logout, hashed passwords, expiring sessions | Done (before) | - |
+| 1 | Auth hardening: route guards (signed in / editor / owner), change password, one-time invite and reset links, last login | Done | change33 |
+| 1 | Admin Users API: list (page, search, filter, sort), invite, edit role / block, delete, new link | Done | change33 |
+| 1 | Page Access API (which pages Editor / Viewer cannot open) | Done | change33 |
+| 2 | Shops and Subdomains API: list (page, search, status filter, sort, counts), add, edit, go live / pause, icon, delete, live subdomain check | Done | change34 |
+| 3 | Content Manager and Theme API: save draft, discard, publish to live, waiting-to-publish list (draft / live store reused by later modules) | Done | change35 |
+| 4 | Data Manager (datasets, assignment to shops) | Todo | |
+| 5 | Media Library and Downloads (file upload) | Todo | |
+| 6 | Ads Manager, Feature Toggles, Integrations | Todo | |
+| 7 | Publish Center history (versions, rollback), Backup / Restore, Overview numbers | Todo | |
+| 8 | Public read API for saleproof-client | Todo | |
+| 9 | Forgot-password by email (needs the email service from Integrations) | Todo | |
+
+Known limits right now
+- Publishing works now for Content and Theme. Other modules (features, components, downloads, data sets) join the same publish list when their module is built. Versions and rollback come in module 7.
+- Content keys are checked for format only, not against a fixed list. The list of texts stays in the admin screen.
+- Theme logo is a data URL under 512 KB. Real file upload arrives with module 5.
+- Shops keep a datasetId (which data set a shop shows). It is not checked against real data sets until module 4.
+- Shop icons are small PNG data URLs (as the admin screen makes them). Real file upload arrives with module 5.
+- The admin screens still read and write the browser (localStorage). They are connected to the API one module at a time, in later changes.
+- "Forgot password" cannot send email yet (module 9). An Owner can create a link in Admin Users instead.
+- Two Owners changing each other at the exact same moment could still leave no Owner. Recovery: npm run create-owner.
+
+Tests: npm run check (typecheck + unit tests, no database needed). npm run test:db (real database, temporary database that is deleted).
