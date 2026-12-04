@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useEscape } from "@/lib/a11y";
 import { ASSISTANT_API, askAssistant, suggestionsFor, type AssistantCtx, type ChatMsg } from "@/lib/assistant";
 import { useModules } from "@/lib/modules";
-import { useRole } from "@/lib/permissions";
+import { canOpen, useRole } from "@/lib/permissions";
 import { SESSION_KEY, getSession } from "@/lib/session";
 
 // Floating Admin Assistant. Rendered inside the dashboard shell only, and only while a valid admin session exists.
@@ -85,6 +85,7 @@ export default function AdminAssistant() {
   const logRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fabRef = useRef<HTMLButtonElement>(null);
+  const chatRef = useRef(0); // changes when the chat is cleared or the account changes
 
   // Admin-only: the assistant exists only while a valid session exists.
   const readWho = useCallback(() => {
@@ -114,6 +115,8 @@ export default function AdminAssistant() {
   const email = who?.email ?? "";
 
   useEffect(() => {
+    chatRef.current++;
+    setBusy(false);
     if (!email) {
       setOpen(false);
       setMsgs([]);
@@ -143,6 +146,17 @@ export default function AdminAssistant() {
   }, []);
   useEscape(open, close);
 
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key === "/") {
+        e.preventDefault();
+        setOpen((o) => !o);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   const send = useCallback(
     async (raw: string) => {
       const text = raw.trim().slice(0, MAX_LEN);
@@ -153,15 +167,18 @@ export default function AdminAssistant() {
       setInput("");
       if (inputRef.current) inputRef.current.style.height = "auto";
       setBusy(true);
+      const chat = chatRef.current;
       const ctx: AssistantCtx = { role, name: who.name, pathname, ready: modules.ready, isOn: modules.isOn };
       try {
         const r = await askAssistant(next, text, ctx);
+        if (chat !== chatRef.current) return;
         const bot: ChatMsg = { id: uid(), from: "bot", text: r.note ? r.text + "\n\n" + r.note : r.text, links: r.links, topic: r.topic, at: Date.now() };
         setMsgs((m) => [...m, bot]);
       } catch {
+        if (chat !== chatRef.current) return;
         setMsgs((m) => [...m, { id: uid(), from: "bot", text: "Sorry, I could not answer right now. Please try again in a moment.", at: Date.now() }]);
       } finally {
-        setBusy(false);
+        if (chat === chatRef.current) setBusy(false);
       }
     },
     [busy, who, msgs, role, pathname, modules.ready, modules.isOn],
@@ -187,7 +204,7 @@ export default function AdminAssistant() {
               <strong>Admin Assistant</strong>
               <span className="muted">{ASSISTANT_API ? "Connected to the server" : "Built-in guide"} - {role}</span>
             </div>
-            <button type="button" className="sp-ai-iconbtn" onClick={() => setMsgs([])} aria-label="Clear chat" title="Clear chat" disabled={msgs.length === 0}>
+            <button type="button" className="sp-ai-iconbtn" onClick={() => { chatRef.current++; setBusy(false); setMsgs([]); }} aria-label="Clear chat" title="Clear chat" disabled={msgs.length === 0}>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />
               </svg>
@@ -214,9 +231,15 @@ export default function AdminAssistant() {
               <div key={m.id} className={"sp-ai-row " + (m.from === "user" ? "is-user" : "is-bot")}>
                 <div className="sp-ai-bubble">
                   <Body text={m.text} />
+                  {m.from === "bot" ? (
+                    <button type="button" className="sp-ai-copy" data-viewer-ok onClick={(e) => {
+                      const b = e.currentTarget;
+                      navigator.clipboard?.writeText(m.text).then(() => { b.textContent = "Copied"; window.setTimeout(() => { b.textContent = "Copy"; }, 1500); }).catch(() => {});
+                    }}>Copy</button>
+                  ) : null}
                   {m.links && m.links.length > 0 ? (
                     <div className="sp-ai-links">
-                      {m.links.map((l) => (
+                      {m.links.filter((l) => canOpen(role, l.href)).map((l) => (
                         <Link
                           key={l.href + l.label}
                           href={l.href}
@@ -233,6 +256,13 @@ export default function AdminAssistant() {
                 </div>
               </div>
             ))}
+            {!busy && msgs.length > 0 && msgs[msgs.length - 1].from === "bot" ? (
+              <div className="sp-ai-chips">
+                {chips.filter((c) => !msgs.some((m) => m.from === "user" && m.text === c)).slice(0, 3).map((c) => (
+                  <button key={c} type="button" className="sp-ai-chip" onClick={() => void send(c)}>{c}</button>
+                ))}
+              </div>
+            ) : null}
             {busy ? (
               <div className="sp-ai-row is-bot" aria-label="Assistant is typing">
                 <div className="sp-ai-bubble sp-ai-typing"><span /><span /><span /></div>
@@ -256,7 +286,7 @@ export default function AdminAssistant() {
                   e.target.style.height = Math.min(e.target.scrollHeight, 110) + "px";
                 }}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
+                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault();
                     void send(input);
                   }
@@ -272,7 +302,7 @@ export default function AdminAssistant() {
           </div>
         </section>
       ) : (
-        <button ref={fabRef} type="button" className="sp-ai-fab" onClick={() => setOpen(true)} aria-label="Open admin assistant" title="Admin Assistant" data-viewer-ok>
+        <button ref={fabRef} type="button" className="sp-ai-fab" onClick={() => setOpen(true)} aria-label="Open admin assistant" title="Admin Assistant (Ctrl + /)" data-viewer-ok>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.4A8 8 0 1 1 21 12z" />
           </svg>

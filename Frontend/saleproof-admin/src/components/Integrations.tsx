@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Icon from "@/components/Icon";
 import MiniStat from "@/components/MiniStat";
+import { normalizeRole } from "@/lib/permissions";
 import { getSession } from "@/lib/session";
 import {
   CATEGORIES,
@@ -43,7 +44,7 @@ export default function Integrations() {
 
   useEffect(() => {
     setStore(loadStore());
-    setCanEdit(getSession()?.role === "Owner");
+    setCanEdit(normalizeRole(getSession()?.role) === "Owner");
     setReady(true);
   }, []);
 

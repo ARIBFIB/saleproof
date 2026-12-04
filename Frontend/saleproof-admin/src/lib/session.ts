@@ -30,6 +30,8 @@ export function clearSession(): void {
   try {
     sessionStorage.removeItem(SESSION_KEY);
     localStorage.removeItem(SESSION_KEY);
+    // Admin Assistant chat must not survive sign-out or a role change.
+    sessionStorage.removeItem("sp-admin-assistant-chat");
   } catch {
     /* ignore */
   }

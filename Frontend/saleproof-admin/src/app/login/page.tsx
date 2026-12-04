@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
-import { AUTH_MODE, login, secondsLeft } from "@/lib/auth";
+import { AUTH_MODE, DEMO_BLOCKED, login, secondsLeft } from "@/lib/auth";
 import { getSession } from "@/lib/session";
 
 export default function LoginPage() {
@@ -110,7 +110,7 @@ export default function LoginPage() {
           </button>
         </form>
 
-        {AUTH_MODE === "demo" ? (
+        {AUTH_MODE === "demo" && !DEMO_BLOCKED ? (
           <p className="muted login-note">
             Demo mode: sign in with an email from Admin Users (for example admin@getsaleproof.com) and any password of 6 or more
             characters. Roles (Owner, Editor, Viewer) are applied. This is for testing only and is not real security.

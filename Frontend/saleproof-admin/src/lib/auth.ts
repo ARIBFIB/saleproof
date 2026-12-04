@@ -6,6 +6,11 @@ import { loadUsers, saveUsers } from "@/lib/users";
 // "api": calls POST /auth/login on the backend and expects { token, user: { name, email, role } }.
 export const AUTH_MODE: "demo" | "api" = process.env.NEXT_PUBLIC_AUTH_MODE === "api" ? "api" : "demo";
 
+// Demo sign-in does NOT check passwords. In a production build it is refused,
+// unless you deliberately set NEXT_PUBLIC_ALLOW_DEMO=1 (for example to test "npm run start" on your own PC).
+export const DEMO_BLOCKED: boolean =
+  AUTH_MODE === "demo" && process.env.NODE_ENV === "production" && process.env.NEXT_PUBLIC_ALLOW_DEMO !== "1";
+
 export type LoginResult = { ok: true } | { ok: false; error: string };
 
 const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -96,14 +101,18 @@ export async function login(email: string, password: string, keep: boolean): Pro
     }
   }
 
+  if (DEMO_BLOCKED) {
+    return { ok: false, error: "Demo sign-in is turned off in production. Set NEXT_PUBLIC_AUTH_MODE=api and connect the backend." };
+  }
+
   const u = loadUsers().find((x) => x.email.toLowerCase() === e);
   if (!u || u.status !== "active") return wrong("No active admin account with this email.");
   clearLock();
-  try {
-    saveUsers(loadUsers().map((x) => (x.id === u.id ? { ...x, last: new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) } : x)));
-  } catch {
-    /* last login is only for display */
-  }
+  try {
+    saveUsers(loadUsers().map((x) => (x.id === u.id ? { ...x, last: new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) } : x)));
+  } catch {
+    /* last login is only for display */
+  }
   setSession({ token: "demo", email: u.email, name: u.name, role: u.role }, keep);
   return { ok: true };
 }

@@ -9,7 +9,7 @@ import { moduleOfPath, useModules } from "@/lib/modules";
 
 // Buttons and fields a Viewer may still use: tabs, search, close / cancel, preview, paging, export.
 // To allow one more control, add data-viewer-ok to it.
-const SAFE_WORDS = /^(close|cancel|next|prev|previous|back|preview|view|show|hide|filter|sort|page|export|download|copy|search|clear)/i;
+const SAFE_WORDS = /^(close|cancel|next|prev|previous|back|preview|view|show|hide|filter|sort|page|export|download|copy|search|clear (search|filters?))/i;
 
 function isSafe(el: Element): boolean {
   if (el.closest("[data-viewer-ok]")) return true;

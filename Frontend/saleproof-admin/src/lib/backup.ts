@@ -165,7 +165,7 @@ const COUNTED: { key: string; label: string }[] = [
   { key: "sp-admin-downloads", label: "Downloads" },
   { key: "sp-admin-media", label: "Media files" },
   { key: "sp-admin-datasets", label: "Data sets" },
-  { key: "sp-admin-users", label: "Admin users" },
+
 ];
 
 export function summarize(b: BackupFile): { label: string; count: number }[] {
@@ -183,10 +183,15 @@ export function summarize(b: BackupFile): { label: string; count: number }[] {
   return out;
 }
 
+// These two are never overwritten by a restore: a backup file could otherwise add Owner accounts
+// or change who can open which page. Manage them in Admin Users.
+const PROTECTED_ON_RESTORE = ["sp-admin-users", "sp-admin-permissions"];
+
 // Writes every saved key from the backup (keys that are not in the backup stay as they are).
 export function restoreData(b: BackupFile): number {
   let n = 0;
   for (const [k, v] of Object.entries(b.data)) {
+    if (PROTECTED_ON_RESTORE.includes(k)) continue;
     try {
       localStorage.setItem(k, v);
       n += 1;

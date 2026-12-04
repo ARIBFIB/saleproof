@@ -1170,4 +1170,6 @@ dialog.sp-dialog { overscroll-behavior: contain; }
   .sp-ai-fab { transition: none; }
 }
 @media print { .sp-ai { display: none; } }
+.sp-ai-copy { display: block; margin-top: 6px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 11.5px; cursor: pointer; }
+.sp-ai-copy:hover { color: var(--text); text-decoration: underline; }
 /* <<< change17 admin-assistant <<< */

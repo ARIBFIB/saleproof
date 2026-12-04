@@ -112,17 +112,17 @@ const TOPICS: Topic[] = [
     steps: ["Open Content Manager.", "Pick the text you want to change and edit the English and Urdu versions.", "Save. The change becomes a draft.", "Open Publish Center and publish it."],
   },
   {
-    id: "theme", title: "Theme Manager", href: "/theme-manager", keys: ["theme", "color", "colour", "font", "logo", "dark mode", "light mode", "branding"],
+    id: "theme", title: "Theme Manager", href: "/theme-manager", keys: ["theme", "color", "colour", "font", "logo", "dark mode", "light mode", "branding", "dark", "rang"],
     text: "Theme Manager controls the client site's colors, fonts, logo and light/dark mode. Theme changes are drafts until published.",
     steps: ["Open Theme Manager.", "Change colors, fonts or the logo and check the preview.", "Save the draft.", "Publish it from Publish Center."],
   },
   {
-    id: "media", title: "Media Library", href: "/media-library", keys: ["media", "image", "images", "photo", "photos", "gallery", "picture"],
+    id: "media", title: "Media Library", href: "/media-library", keys: ["media", "image", "images", "photo", "photos", "gallery", "picture", "tasveer"],
     text: "Media Library is where you upload and manage images and files used across the client site.",
     steps: ["Open Media Library.", "Upload a file or pick an existing one.", "Use it in the page, ad or content that needs it."],
   },
   {
-    id: "shops", title: "Subdomain Manager", href: "/subdomain-manager", keys: ["subdomain", "shop", "domain", "store", "city", "getsaleproof"],
+    id: "shops", title: "Subdomain Manager", href: "/subdomain-manager", keys: ["subdomain", "shop", "domain", "store", "city", "getsaleproof", "dukan", "dukaan"],
     text: "Subdomain Manager creates shops and maps each one to a subdomain on getsaleproof.com. A subdomain needs 3-30 characters: lowercase letters, numbers and hyphens (no hyphen at the start or end), and names like www, admin, api or app are reserved. Shop status is Live, Pending or Paused.",
     steps: ["Open Subdomain Manager.", "Add a shop with its name and city.", "Check the suggested subdomain (it must be free and valid).", "Save. Set the status to Live when the shop is ready."],
   },
@@ -143,7 +143,7 @@ const TOPICS: Topic[] = [
     steps: ["Turn the tool on in Settings > Tools if it is off.", "Open Add Component and paste the prompt.", "Check the preview, then save it to the library."],
   },
   {
-    id: "ads", title: "Ads Manager", href: "/ads-manager", keys: ["ads", "banner", "banners", "advert", "advertisement", "sponsor"],
+    id: "ads", title: "Ads Manager", href: "/ads-manager", keys: ["ads", "banner", "banners", "advert", "advertisement", "sponsor", "ishtihar"],
     text: "Ads Manager creates banner ads (image, text, link) and decides where they show: at the top, inside lists, or on item pages. You can target all shops or only some, with start and end dates. An ad is Running, Paused, Scheduled or Ended.",
     steps: ["Open Ads Manager and create a banner.", "Choose the slot (top, inline or detail) and the shops.", "Set the dates, save, then publish."],
   },
@@ -183,12 +183,17 @@ const TOPICS: Topic[] = [
     },
   },
   {
+    id: "adduser", title: "Admin Users", href: "/admin-users", keys: ["add a new admin", "add admin", "new admin", "invite", "add user", "new user"],
+    text: "Admin Users is where an Owner manages admin accounts and their roles (Owner, Editor, Viewer).",
+    steps: ["Open Admin Users (Settings > Team & access).", "Add the person's email and choose a role.", "Check Page access if an Editor or Viewer should not see some pages."],
+  },
+  {
     id: "backup", title: "Backup & Export", open: "/backup", keys: ["backup", "restore", "export", "site data", "site-data", "save everything"],
     text: "Settings > Backup & Export has two parts. Export site data sends the published data to the client site (everyone who can open Subdomain Manager can use it). Backup & Restore saves everything from this admin to a file and brings it back from one (Owner only).",
     steps: ["Open Settings and choose the Backup & Export tab.", "Use Export site data to refresh the client site's data file.", "Owners can also create or restore a full backup file there."],
   },
   {
-    id: "session", title: "Sign-in and session", keys: ["login", "log in", "sign in", "session", "logout", "log out", "password", "locked", "keep me", "expired"],
+    id: "session", title: "Sign-in and session", keys: ["login", "log in", "sign in", "session", "logout", "log out", "password", "locked", "keep me", "expired", "password policy", "password rules"],
     text: "Sign in with your admin email and password. After 5 wrong attempts the form locks for 60 seconds. With Keep me logged in the session lasts 7 days; otherwise it ends after 12 hours or when the tab closes. Forgot your password? Use the Forgot password link on the login page.",
   },
   {
@@ -229,6 +234,7 @@ function pickTopic(q: string, ctx: AssistantCtx): Topic | undefined {
 
 const SECRET_ASK = /(show|give|tell|reveal|share|list|print|dump|display|read|send|what is|what's|whats).{0,40}(password|passcode|secret|api[ -]?key|token|credential|private key|session key)/i;
 const OTHERS_ASK = /(other|another|all|every|their).{0,20}(admin|user|owner|editor)s?.{0,30}(email|password|phone|login|details)/i;
+const SECRET_ASK_UR = /(password|api[ -]?key|token|secret|credential).{0,30}(batao|bata do|bataen|dikhao|dikha do|dikhaen)|(batao|bata do|dikhao|dikha do).{0,30}(password|api[ -]?key|token|secret|credential)/i;
 const STEP_ASK = /\b(how|steps|guide|walk|setup|set up|create|add|change|edit|upload|enable|turn|kaise|kese|tareeqa)\b/i;
 const FOLLOW_UP = /^(and|ok|okay|so|then|what about|how|why|more|steps|explain|details?|again|kaise|kese)\b|\b(it|that|this|those)\b/i;
 
@@ -267,16 +273,55 @@ export function suggestionsFor(ctx: AssistantCtx): string[] {
   return out.slice(0, 4);
 }
 
+// One shop by its name or subdomain. Only for roles that may open Subdomain Manager.
+function findShop(q: string, ctx: AssistantCtx): BotReply | undefined {
+  if (!canOpen(ctx.role, "/subdomain-manager")) return undefined;
+  const hay = norm(q);
+  const s = loadShops().find((x) => [x.name, x.sub].some((v) => norm(v).trim().length >= 4 && hay.includes(norm(v))));
+  if (!s) return undefined;
+  return {
+    text: s.name + " (" + s.city + ")\n- Subdomain: " + s.sub + ".getsaleproof.com\n- Status: " + s.status + "\n- Created: " + s.created,
+    links: [{ href: "/subdomain-manager", label: "Open Subdomain Manager" }],
+    topic: "shops",
+  };
+}
+
+// Shops filtered by status and/or city. Same role check as Subdomain Manager.
+function listShops(q: string, ctx: AssistantCtx): BotReply | undefined {
+  if (!canOpen(ctx.role, "/subdomain-manager")) return undefined;
+  const hay = norm(q);
+  if (!/ (shops?|stores?|dukaa?n(ein|en)?) /.test(hay)) return undefined;
+  const all = loadShops();
+  const status = (["live", "pending", "paused"] as const).find((s) => hay.includes(" " + s + " "));
+  const city = all.map((s) => s.city).find((c) => norm(c).trim() !== "" && hay.includes(norm(c)));
+  if (!status && !city) return undefined;
+  const found = all.filter((s) => (!status || s.status === status) && (!city || s.city === city));
+  const what = (status ? status + " " : "") + "shop(s)" + (city ? " in " + city : "");
+  const rows = found.slice(0, 10).map((s) => "- " + s.name + " (" + s.city + ", " + s.status + ")");
+  if (found.length > 10) rows.push("- and " + (found.length - 10) + " more");
+  return {
+    text: found.length + " " + what + (rows.length ? ":\n" + rows.join("\n") : "."),
+    links: [{ href: "/subdomain-manager", label: "Open Subdomain Manager" }],
+    topic: "shops",
+  };
+}
+
 function localReply(history: ChatMsg[], text: string, ctx: AssistantCtx): BotReply {
-  if (SECRET_ASK.test(text) || OTHERS_ASK.test(text)) {
+  if (asksSecret(text)) {
     return { text: "I cannot show passwords, tokens, API keys, credentials or other admins' details, here or anywhere else. If you need to change a credential, an Owner can do it in Settings > Integrations. I can explain how a page works instead." };
   }
-  const q = text.trim();
+  const q = text.trim().replace(/^what is this\??$/i, "explain this page");
   const first = ctx.name.split(" ")[0] || "there";
-  if (/^(hi|hello|hey|salam|assalam|aoa|good (morning|afternoon|evening))\b/i.test(q)) {
+  if (/^(hi|hello|hey|salam|assalam|aoa|good (morning|afternoon|evening))\b/i.test(q) && q.split(/\s+/).length <= 3) {
     return { text: "Hello " + first + "! I can explain any page, walk you through a task, or show a quick status. What do you need?" };
   }
   if (/^(thanks|thank you|shukria|jazak)/i.test(q)) return { text: "You are welcome. Ask me anything else about the admin." };
+
+  const shop = findShop(q, ctx);
+  if (shop) return shop;
+
+  const list = listShops(q, ctx);
+  if (list) return list;
 
   const topic = pickTopic(q, ctx);
   const wantSteps = STEP_ASK.test(q);
@@ -297,9 +342,14 @@ function localReply(history: ChatMsg[], text: string, ctx: AssistantCtx): BotRep
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+function asksSecret(text: string): boolean {
+  const t = text.replace(/password (policy|rules?|requirements?)/gi, "sign in rules");
+  return SECRET_ASK.test(t) || SECRET_ASK_UR.test(t) || OTHERS_ASK.test(t);
+}
+
 // Main entry. history already includes the new user message at the end.
 export async function askAssistant(history: ChatMsg[], text: string, ctx: AssistantCtx): Promise<BotReply & { note?: string }> {
-  if (SECRET_ASK.test(text) || OTHERS_ASK.test(text)) return localReply(history, text, ctx);
+  if (asksSecret(text)) return localReply(history, text, ctx);
 
   if (ASSISTANT_API) {
     try {
