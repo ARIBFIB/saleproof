@@ -1,11 +1,6 @@
-import PageHeader from "@/components/PageHeader";
-import FeatureToggles from "@/components/FeatureToggles";
+import RedirectTo from "@/components/RedirectTo";
 
-export default function FeatureTogglesPage() {
-  return (
-    <>
-      <PageHeader title="Feature Toggles" desc="Turn client features on or off." />
-      <FeatureToggles />
-    </>
-  );
+// This page moved into Settings. The old address still works.
+export default function Page() {
+  return <RedirectTo to="/settings?tab=features" />;
 }

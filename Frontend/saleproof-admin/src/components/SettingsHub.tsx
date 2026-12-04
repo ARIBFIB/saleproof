@@ -3,24 +3,25 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import AdminUsers from "@/components/AdminUsers";
 import BackupRestore from "@/components/BackupRestore";
+import ExportSiteData from "@/components/ExportSiteData";
 import FeatureToggles from "@/components/FeatureToggles";
 import Integrations from "@/components/Integrations";
 import PageAccess from "@/components/PageAccess";
 import SettingsModules from "@/components/SettingsModules";
-import { canOpen, useRole } from "@/lib/permissions";
+import { canOpen, useRole, type AppRole } from "@/lib/permissions";
 
 type TabId = "tools" | "features" | "team" | "integrations" | "backup";
 
 // "path" is the page this tab used to live on. It decides who may see the tab.
 const TABS: { id: TabId; label: string; desc: string; path: string }[] = [
-  { id: "tools", label: "Optional tools", desc: "Turn extra admin tools on or off. Tools that are off disappear from the sidebar and your data is kept.", path: "/settings" },
+  { id: "tools", label: "Tools", desc: "Turn extra admin tools on or off. Tools that are off disappear from the sidebar and your data is kept.", path: "/settings" },
   { id: "features", label: "Client features", desc: "Turn features on or off on the client site. Changes are saved as a draft until you publish.", path: "/feature-toggles" },
   { id: "team", label: "Team & access", desc: "Manage admin accounts, roles and which pages each role can open.", path: "/admin-users" },
   { id: "integrations", label: "Integrations", desc: "Payment, login, ads, messaging, storage and backend credentials.", path: "/integrations" },
-  { id: "backup", label: "Backup & Restore", desc: "Save everything from this admin to a file, or bring it back from one.", path: "/backup" },
+  { id: "backup", label: "Backup & Export", desc: "Send published data to the client site, or save everything from this admin to a file and bring it back from one.", path: "/backup" },
 ];
 
-function panel(id: TabId) {
+function panel(id: TabId, role: AppRole) {
   if (id === "tools") return <SettingsModules />;
   if (id === "features") return <FeatureToggles />;
   if (id === "team") return (
@@ -30,7 +31,16 @@ function panel(id: TabId) {
     </>
   );
   if (id === "integrations") return <Integrations />;
-  return <BackupRestore />;
+  return (
+    <>
+      <ExportSiteData />
+      {role === "Owner" ? (
+        <div style={{ marginTop: 16 }}>
+          <BackupRestore />
+        </div>
+      ) : null}
+    </>
+  );
 }
 
 export default function SettingsHub() {
@@ -48,7 +58,7 @@ export default function SettingsHub() {
     }
   }, []);
 
-  const allowed = TABS.filter((t) => canOpen(role, t.path));
+  const allowed = TABS.filter((t) => canOpen(role, t.path) || (t.id === "backup" && canOpen(role, "/subdomain-manager")));
   const active: TabId = allowed.some((t) => t.id === current) ? current : "tools";
 
   function pick(id: TabId) {
@@ -94,7 +104,7 @@ export default function SettingsHub() {
         seen[t.id] || active === t.id ? (
           <div key={t.id} role="tabpanel" id={"settings-panel-" + t.id} aria-labelledby={"settings-tab-" + t.id} hidden={active !== t.id}>
             <p className="muted settings-intro">{t.desc}</p>
-            {panel(t.id)}
+            {panel(t.id, role)}
           </div>
         ) : null,
       )}

@@ -1,11 +1,6 @@
-import PageHeader from "@/components/PageHeader";
-import Integrations from "@/components/Integrations";
+import RedirectTo from "@/components/RedirectTo";
 
-export default function IntegrationsPage() {
-  return (
-    <>
-      <PageHeader title="Integrations" desc="Payment, login, ads, messaging, storage and backend credentials." />
-      <Integrations />
-    </>
-  );
+// This page moved into Settings. The old address still works.
+export default function Page() {
+  return <RedirectTo to="/settings?tab=integrations" />;
 }

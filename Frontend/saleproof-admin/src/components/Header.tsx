@@ -190,6 +190,11 @@ function Header({ onToggle }: { onToggle: () => void }) {
               <span className="muted">{who.role}</span>
             </div>
 
+            {canOpen(role, "/settings") ? (
+              <Link href="/settings" className="menu-item" onClick={() => setOpen(false)}>
+                <Icon name="settings" size={18} /> Settings
+              </Link>
+            ) : null}
             {canOpen(role, "/admin-users") ? (
               <Link href="/admin-users" className="menu-item" onClick={() => setOpen(false)}>
                 <Icon name="users" size={18} /> Admin users

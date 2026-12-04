@@ -1,13 +1,6 @@
-import PageHeader from "@/components/PageHeader";
-import AdminUsers from "@/components/AdminUsers";
-import PageAccess from "@/components/PageAccess";
-
-export default function AdminUsersPage() {
-  return (
-    <>
-      <PageHeader title="Admin Users" desc="Manage admin accounts and roles." />
-      <AdminUsers />
-      <PageAccess />
-    </>
-  );
-}
+import RedirectTo from "@/components/RedirectTo";
+
+// This page moved into Settings. The old address still works.
+export default function Page() {
+  return <RedirectTo to="/settings?tab=team" />;
+}

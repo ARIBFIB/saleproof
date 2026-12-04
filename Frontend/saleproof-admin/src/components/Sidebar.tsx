@@ -25,10 +25,10 @@ function Sidebar({ collapsed, mobileOpen, onClose }: Props) {
           <span className="brand-text">Sale<span>Proof</span></span>
         </div>
         <nav className="nav" aria-label="Main">
-          {NAV_GROUPS.filter((group) => group.items.some((i) => canOpen(role, i.href) && modules.pathState(i.href) === "on")).map((group) => (
+          {NAV_GROUPS.filter((group) => group.items.some((i) => i.sidebar !== false && canOpen(role, i.href) && modules.pathState(i.href) === "on")).map((group) => (
             <div key={group.caption} className="nav-group">
               <div className="nav-caption">{group.caption}</div>
-              {group.items.filter((item) => canOpen(role, item.href) && modules.pathState(item.href) === "on").map((item) => (
+              {group.items.filter((item) => item.sidebar !== false && canOpen(role, item.href) && modules.pathState(item.href) === "on").map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}

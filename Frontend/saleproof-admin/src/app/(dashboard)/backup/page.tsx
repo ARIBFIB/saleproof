@@ -1,11 +1,6 @@
-import PageHeader from "@/components/PageHeader";
-import BackupRestore from "@/components/BackupRestore";
-
-export default function BackupPage() {
-  return (
-    <>
-      <PageHeader title="Backup & Restore" desc="Save everything from this admin to a file, or bring it back from one." />
-      <BackupRestore />
-    </>
-  );
-}
+import RedirectTo from "@/components/RedirectTo";
+
+// This page moved into Settings. The old address still works.
+export default function Page() {
+  return <RedirectTo to="/settings?tab=backup" />;
+}
