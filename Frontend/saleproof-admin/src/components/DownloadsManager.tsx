@@ -105,7 +105,8 @@ export default function DownloadsManager() {
       originalName,
       size,
       url: source === "link" ? link.trim() : "",
-      active: true,
+      active: true,
+      published: false,
       created: dateLabel(),
     };
     persist([item, ...items]);
@@ -146,7 +147,7 @@ export default function DownloadsManager() {
     setMsg(d.title + " removed.");
   }
 
-  const live = items.filter((d) => d.active).length;
+  const live = items.filter((d) => d.active && d.published !== false).length;
   const total = items.reduce((sum, d) => sum + d.size, 0);
 
   return (
@@ -247,7 +248,7 @@ export default function DownloadsManager() {
         <p className="muted notice">
           Uploaded files stay in this browser. To show them on the client site: click <strong>Save file</strong>, put the file in{" "}
           <strong>saleproof-client\public\downloads</strong> (same name), then use <strong>Export site data</strong> in Subdomain Manager.
-          External links need no copying.
+          External links need no copying. New downloads stay as Draft until you publish them in Publish Center.
         </p>
         {msg ? <p role="status" className="muted notice">{msg}</p> : null}
         <div className="table-wrap">
@@ -270,7 +271,7 @@ export default function DownloadsManager() {
                   </td>
                   <td>{PLATFORM_LABEL[d.platform]}</td>
                   <td>{d.source === "file" ? formatSize(d.size) : "Link"}</td>
-                  <td><span className={"badge " + (d.active ? "badge-published" : "badge-draft")}>{d.active ? "Visible" : "Hidden"}</span></td>
+                  <td><span className={"badge " + (d.active && d.published !== false ? "badge-published" : "badge-draft")}>{d.published === false ? "Draft" : d.active ? "Visible" : "Hidden"}</span></td>
                   <td>
                     <div className="row-actions">
                       {confirmId === d.id ? (

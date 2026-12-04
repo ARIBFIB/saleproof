@@ -1,6 +1,7 @@
 import type { IconName } from "@/components/Icon";
 import { RELEASES } from "@/lib/mock";
-import { loadDatasets, saveDatasets } from "@/lib/datasets";
+import { loadDatasets, saveDatasets } from "@/lib/datasets";
+import { discardDownloadDrafts, pendingDownloads, publishDownloads } from "@/lib/downloads";
 import { commitDraft, pendingChanges, removeDraft } from "@/lib/features";
 import { keepAsLive } from "@/lib/live";
 import { COMPONENTS_DRAFT_KEY, hasComponentDraft, publishComponents } from "@/lib/buttons";
@@ -131,6 +132,19 @@ export function loadPending(): Pending[] {
   } catch {
     /* ignore */
   }
+  try {
+    const waiting = pendingDownloads();
+    if (waiting.length > 0) {
+      out.push({
+        id: "downloads",
+        icon: "download",
+        title: waiting.length + (waiting.length === 1 ? " new download" : " new downloads"),
+        meta: "App Downloads - " + waiting.map((d) => d.title).slice(0, 3).join(", ") + (waiting.length > 3 ? "..." : ""),
+      });
+    }
+  } catch {
+    /* ignore */
+  }
   return out;
 }
 
@@ -155,12 +169,14 @@ export function publishDrafts(): void {
   keepAsLive();
   clearDrafts();
   saveDatasets(loadDatasets().map((d) => ({ ...d, published: true })));
-  commitDraft();
+  commitDraft();
+  publishDownloads();
 }
 
 // Discard all: clear drafts, remove data sets that were never published, drop feature drafts.
 export function discardDrafts(): void {
   clearDrafts();
   saveDatasets(loadDatasets().filter((d) => d.published));
-  removeDraft();
+  removeDraft();
+  discardDownloadDrafts();
 }

@@ -1,4 +1,6 @@
 import type { IconName } from "@/components/Icon";
+import { adState, loadAds } from "@/lib/ads";
+import { loadDownloads } from "@/lib/downloads";
 import { loadMedia } from "@/lib/media";
 import { loadPending, loadStore, type Release } from "@/lib/releases";
 import { loadShops, type Shop } from "@/lib/shops";
@@ -14,7 +16,11 @@ export type Overview = {
   totalShops: number;
   liveShops: number;
   newShopsThisMonth: number;
-  mediaCount: number;
+  mediaCount: number;
+  adsLive: number;
+  adsTotal: number;
+  downloadsLive: number;
+  downloadsTotal: number;
   newMediaThisWeek: number;
   pendingCount: number;
   growth6: Series;
@@ -109,6 +115,26 @@ export function loadOverview(): Overview {
       when: parseLabel(m.date) ?? 0,
     }),
   );
+  loadDownloads().slice(0, 2).forEach((d) =>
+    activity.push({
+      id: "d-" + d.id,
+      icon: "download",
+      title: d.title + " added",
+      meta: "App Downloads - " + d.created,
+      status: d.published === false ? "draft" : "published",
+      when: parseLabel(d.created) ?? 0,
+    }),
+  );
+  loadAds().slice(0, 2).forEach((a) =>
+    activity.push({
+      id: "a-" + a.id,
+      icon: "trending",
+      title: a.title + " ad",
+      meta: "Ads Manager - " + a.created,
+      status: adState(a) === "live" ? "published" : "draft",
+      when: parseLabel(a.created) ?? 0,
+    }),
+  );
   activity.sort((a, b) => b.when - a.when);
 
   const shopTimes = shops.map((s) => parseLabel(s.created));
@@ -118,7 +144,11 @@ export function loadOverview(): Overview {
     totalShops: shops.length,
     liveShops: shops.filter((s) => s.status === "live").length,
     newShopsThisMonth: shopTimes.filter((t) => t !== null && t >= monthStart).length,
-    mediaCount: media.length,
+    mediaCount: media.length,
+    adsLive: loadAds().filter((a) => adState(a) === "live").length,
+    adsTotal: loadAds().length,
+    downloadsLive: loadDownloads().filter((d) => d.active && d.published !== false).length,
+    downloadsTotal: loadDownloads().length,
     newMediaThisWeek: mediaTimes.filter((t) => t !== null && t >= weekAgo).length,
     pendingCount: pending.length,
     growth6: growth(shops, 6, now),

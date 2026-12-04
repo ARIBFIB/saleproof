@@ -53,6 +53,12 @@ export default function OverviewBoard() {
         </div>
       </div>
 
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 16, marginTop: 16 }}>
+        <MiniStat label="Live shops" value={String(ov.liveShops)} icon="globe" variant="plain" tone="light" />
+        <MiniStat label="Live ads" value={ov.adsLive + " of " + ov.adsTotal} icon="trending" variant="plain" tone="light" />
+        <MiniStat label="Downloads on client" value={ov.downloadsLive + " of " + ov.downloadsTotal} icon="download" variant="plain" tone="dark" />
+      </div>
+
       <div className="dash-row">
         <GrowthChart six={ov.growth6} twelve={ov.growth12} />
         <LatestShops shops={ov.latestShops} />

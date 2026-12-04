@@ -39,6 +39,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     caption: "System",
     items: [
+      { href: "/backup", label: "Backup & Restore", desc: "Save everything from this admin to a file, or bring it back from one.", icon: "database" },
       { href: "/integrations", label: "Integrations", desc: "Payment, login, ads, messaging and backend credentials.", icon: "key" },
       { href: "/admin-users", label: "Admin Users", desc: "Manage admin accounts and roles.", icon: "users" },
     ],

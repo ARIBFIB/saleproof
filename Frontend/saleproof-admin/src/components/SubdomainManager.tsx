@@ -46,7 +46,8 @@ export default function SubdomainManager() {
   const [sub, setSub] = useState("");
   const [subTouched, setSubTouched] = useState(false);
   const [icon, setIcon] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState("");
+  const [editId, setEditId] = useState<string | null>(null);
 
   useEffect(() => {
     setShops(loadShops());
@@ -81,7 +82,8 @@ export default function SubdomainManager() {
     setError("");
   }
 
-  function closeForm() {
+  function closeForm() {
+    setEditId(null);
     setFormOpen(false);
     setName("");
     setCity("");
@@ -128,11 +130,21 @@ export default function SubdomainManager() {
       setError("Enter the shop name.");
       return;
     }
-    const err = checkSub(sub, shops);
+    const err = checkSub(sub, editId ? shops.filter((s) => s.id !== editId) : shops);
     if (err) {
       setError(err);
       return;
     }
+    if (editId) {
+      const cur = shops.find((s) => s.id === editId);
+      if (cur) {
+        const subChanged = cur.sub !== sub;
+        persist(shops.map((s) => (s.id === editId ? { ...s, name: name.trim(), city: city.trim() || "-", sub, icon: icon || undefined } : s)));
+        setMsg(name.trim() + " was updated." + (subChanged ? " The address changed: use Export site data again so the client site gets " + sub + "." + BASE_DOMAIN + "." : ""));
+        closeForm();
+        return;
+      }
+    }
     const shop: Shop = {
       id: "s" + Date.now(),
       name: name.trim(),
@@ -147,6 +159,19 @@ export default function SubdomainManager() {
     closeForm();
   }
 
+  function startEdit(s: Shop) {
+    setEditId(s.id);
+    setName(s.name);
+    setCity(s.city === "-" ? "" : s.city);
+    setSub(s.sub);
+    setSubTouched(true);
+    setIcon(s.icon ?? "");
+    setError("");
+    setMsg("");
+    setConfirmId(null);
+    setFormOpen(true);
+  }
+
   function setStatus(id: string, status: ShopStatus) {
     persist(shops.map((s) => (s.id === id ? { ...s, status } : s)));
     setMsg("");
@@ -247,7 +272,7 @@ export default function SubdomainManager() {
             {error ? <p role="alert" className="form-error">{error}</p> : null}
             <div className="pub-actions">
               <button type="button" className="btn btn-primary" onClick={addShop}>
-                <Icon name="check" size={18} /> Create shop
+                <Icon name="check" size={18} /> {editId ? "Save changes" : "Create shop"}
               </button>
               <button type="button" className="btn" onClick={closeForm}>Cancel</button>
             </div>
@@ -301,6 +326,7 @@ export default function SubdomainManager() {
                     <td>{s.created}</td>
                     <td>
                       <div className="row-actions">
+                        <button type="button" className="btn" onClick={() => startEdit(s)}>Edit</button>
                         <label className="btn icon-upload" title={s.icon ? "Change icon" : "Add icon"}>
                           <Icon name="image" size={16} /> Icon
                           <input

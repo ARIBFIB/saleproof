@@ -13,7 +13,8 @@ export type DownloadItem = {
   fileName: string; // file mode: name inside saleproof-client\public\downloads
   originalName: string;
   size: number;
-  url: string; // link mode: external https link
+  url: string; // link mode: external https link
+  published?: boolean; // false = waiting in Publish Center (missing = published)
   active: boolean;
   created: string;
 };
@@ -177,7 +178,7 @@ export async function deleteFile(id: string): Promise<void> {
 // What the client site receives in site-data.json. Only active items.
 export function exportDownloads() {
   return loadDownloads()
-    .filter((d) => d.active)
+    .filter((d) => d.active && d.published !== false)
     .map((d) => ({
       id: d.id,
       title: d.title,
@@ -189,4 +190,25 @@ export function exportDownloads() {
       href: d.source === "file" ? "/downloads/" + encodeURIComponent(d.fileName) : d.url.trim(),
       external: d.source === "link",
     }));
+}
+
+// ---- Publish Center: new downloads wait as drafts (published === false) until published ----
+export function pendingDownloads(): DownloadItem[] {
+  return loadDownloads().filter((d) => d.published === false);
+}
+
+export function publishDownloads(): void {
+  const list = loadDownloads();
+  if (!list.some((d) => d.published === false)) return;
+  saveDownloads(list.map((d) => (d.published === false ? { ...d, published: true } : d)));
+}
+
+export function discardDownloadDrafts(): void {
+  const list = loadDownloads();
+  const gone = list.filter((d) => d.published === false);
+  if (gone.length === 0) return;
+  saveDownloads(list.filter((d) => d.published !== false));
+  gone.forEach((d) => {
+    if (d.source === "file") void deleteFile(d.id);
+  });
 }

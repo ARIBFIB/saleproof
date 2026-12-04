@@ -6,7 +6,7 @@ import { getSession } from "@/lib/session";
 export type AppRole = "Owner" | "Editor" | "Viewer";
 
 // Pages that only an Owner can open (System group). Add or remove paths here.
-export const OWNER_ONLY: string[] = ["/admin-users", "/integrations"];
+export const OWNER_ONLY: string[] = ["/admin-users", "/integrations", "/backup"];
 
 // Anything we do not recognise becomes Viewer (least access).
 export function normalizeRole(role: string | null | undefined): AppRole {
