@@ -1,9 +1,12 @@
 "use client";
 
+import { useAutoDismiss } from "@/lib/useAutoDismiss";
+
 import { useEffect, useState } from "react";
 import Icon from "@/components/Icon";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import MiniStat from "@/components/MiniStat";
+import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
 import { FEATURES, GROUPS, defaults, loadDraft, loadLive, removeDraft, saveDraft } from "@/lib/features";
 
 export default function FeatureToggles() {
@@ -11,7 +14,10 @@ export default function FeatureToggles() {
   const [values, setValues] = useState<Record<string, boolean>>(defaults());
   const [query, setQuery] = useState("");
   const [msg, setMsg] = useState("");
+  useAutoDismiss(msg, setMsg);
   const [ask, setAsk] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  useUnsavedChanges(dirty);
 
   useEffect(() => {
     const l = loadLive();
@@ -26,6 +32,7 @@ export default function FeatureToggles() {
   function toggle(key: string) {
     setValues((v) => ({ ...v, [key]: !v[key] }));
     setMsg("");
+    setDirty(true);
   }
 
   function save() {
@@ -36,12 +43,14 @@ export default function FeatureToggles() {
       setMsg("Could not save (storage blocked or full).");
       return;
     }
+    setDirty(false);
     setMsg("Draft saved. Open Publish Center to make these changes live.");
   }
 
   function discard() {
     setValues(live);
     removeDraft();
+    setDirty(false);
     setMsg("Changes discarded.");
   }
 

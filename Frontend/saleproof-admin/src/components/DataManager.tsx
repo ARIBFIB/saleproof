@@ -1,5 +1,7 @@
 "use client";
 
+import { useAutoDismiss } from "@/lib/useAutoDismiss";
+
 import { memo, useEffect, useState } from "react";
 import Icon from "@/components/Icon";
 import { useEscape } from "@/lib/a11y";
@@ -41,6 +43,7 @@ export default function DataManager() {
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
+  useAutoDismiss(msg, setMsg);
   const [dragging, setDragging] = useState(false);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   useEscape(confirmId !== null, () => setConfirmId(null));

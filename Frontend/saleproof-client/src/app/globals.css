@@ -103,3 +103,7 @@ body { font-family: var(--font, system-ui, -apple-system, "Segoe UI", Roboto, sa
 .home-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .site-foot { border-top: 1px solid var(--border); background: var(--surface); }
 .site-foot .wrap { padding-top: 16px; padding-bottom: 16px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 14px; }
+/* downloads page */
+.dl-list { display: grid; gap: 12px; margin-top: 16px; }
+.dl-item { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 14px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.dl-info { display: flex; flex-direction: column; gap: 6px; min-width: 0; }

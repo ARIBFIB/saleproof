@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import Icon from "@/components/Icon";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import { useToast } from "@/components/Toast";
 import MiniStat from "@/components/MiniStat";
 import { useEscape } from "@/lib/a11y";
 import {
@@ -26,8 +27,9 @@ export default function PublishCenter() {
   const [snaps, setSnaps] = useState<string[]>([]);
   const [confirmV, setConfirmV] = useState<string | null>(null);
   const [note, setNote] = useState("");
-  const [msg, setMsg] = useState("");
+  const toast = useToast();
   const [ask, setAsk] = useState(false);
+  const [askPublish, setAskPublish] = useState(false);
   useEscape(confirmV !== null, () => setConfirmV(null));
 
   useEffect(() => {
@@ -53,7 +55,7 @@ export default function PublishCenter() {
     };
     const next: Store = { list: [rel, ...store.list], live: version };
     if (!saveStore(next)) {
-      setMsg("Could not publish (storage blocked or full).");
+      toast.error("Could not publish (storage blocked or full).");
       return;
     }
     publishDrafts();
@@ -62,37 +64,34 @@ export default function PublishCenter() {
     setStore(next);
     setPending([]);
     setNote("");
-    setMsg(
-      version +
-        " is now live. This is simulated for now and will be connected to the backend later." +
-        (saved ? "" : " Warning: rollback data for this version could not be saved (storage full)."),
-    );
+    toast.success(version + " is now live. (Simulated for now; it will be connected to the backend later.)");
+    if (!saved) toast.error("Rollback data for " + version + " could not be saved (storage full).");
   }
 
   function discardAll() {
     discardDrafts();
     setPending([]);
-    setMsg("All drafts discarded.");
+    toast.success("All drafts discarded.");
   }
 
   function makeLive(version: string, verb: string) {
     setConfirmV(null);
     if (!hasSnapshot(version)) {
-      setMsg("No saved data for " + version + ", so it cannot be restored.");
+      toast.error("No saved data for " + version + ", so it cannot be restored.");
       return;
     }
     if (!applySnapshot(version)) {
-      setMsg("Could not restore " + version + " (storage blocked or full). Nothing was changed on the version list.");
+      toast.error("Could not restore " + version + " (storage blocked or full). Nothing was changed on the version list.");
       return;
     }
     const next: Store = { list: store.list, live: version };
     setStore(next);
     setPending(loadPending());
     if (!saveStore(next)) {
-      setMsg(verb + ": the data of " + version + " is live again, but the version label could not be saved.");
+      toast.error(verb + ": the data of " + version + " is live again, but the version label could not be saved.");
       return;
     }
-    setMsg(verb + ": " + version + " is live again. Your saved drafts were kept.");
+    toast.success(verb + ": " + version + " is live again. Your saved drafts were kept.");
   }
 
   function statusOf(i: number): { cls: string; label: string } {
@@ -118,7 +117,6 @@ export default function PublishCenter() {
         <MiniStat label="Total releases" value={String(store.list.length)} icon="upload" variant="plain" tone="dark" />
       </div>
 
-      {msg ? <p role="status" className="muted notice" style={{ marginTop: 16 }}>{msg}</p> : null}
 
       <div className="dash-row">
         <div className="card">
@@ -163,11 +161,12 @@ export default function PublishCenter() {
               </div>
 
               <div className="pub-actions">
-                <button type="button" className="btn btn-primary" onClick={publish}>
+                <button type="button" className="btn btn-primary" onClick={() => setAskPublish(true)}>
                   <Icon name="upload" size={18} /> Publish changes
                 </button>
                 <button type="button" className="btn" onClick={() => setAsk(true)}>Discard all</button>
 <ConfirmDialog open={ask} danger title="Discard all drafts?" message="All saved drafts and never published data sets will be removed. This cannot be undone." confirmLabel="Discard all" onCancel={() => setAsk(false)} onConfirm={() => { setAsk(false); discardAll(); }} />
+<ConfirmDialog open={askPublish} title="Publish these changes?" message={pending.length + (pending.length === 1 ? " change group goes" : " change groups go") + " live on the client site. You can roll back afterwards from Release history."} confirmLabel="Publish now" onCancel={() => setAskPublish(false)} onConfirm={() => { setAskPublish(false); publish(); }} />
               </div>
             </>
           )}

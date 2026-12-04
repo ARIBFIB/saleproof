@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import ComponentPreview from "@/components/ComponentPreview";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import {
   deleteComponent,
   exportAll,
@@ -40,6 +41,7 @@ export default function ComponentLibrary({
   const [openId, setOpenId] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [delTarget, setDelTarget] = useState<ComponentRecord | null>(null);
 
   const ok = (text: string) => setMsg({ type: "ok", text });
   const fail = (e: unknown) => setMsg({ type: "err", text: e instanceof Error ? e.message : String(e) });
@@ -57,7 +59,6 @@ export default function ComponentLibrary({
   }, [load, reloadKey]);
 
   async function onDelete(r: ComponentRecord) {
-    if (!window.confirm('Delete "' + r.name + '"?')) return;
     try {
       await deleteComponent(r.id);
       if (openId === r.id) setOpenId(null);
@@ -212,7 +213,7 @@ export default function ComponentLibrary({
               <button type="button" style={btn} onClick={() => toggleStatus(r)}>
                 {r.status === "published" ? "Make draft" : "Publish"}
               </button>
-              <button type="button" style={btnDanger} onClick={() => onDelete(r)}>
+              <button type="button" style={btnDanger} onClick={() => setDelTarget(r)}>
                 Delete
               </button>
             </div>
@@ -224,6 +225,19 @@ export default function ComponentLibrary({
           )}
         </div>
       ))}
+      <ConfirmDialog
+        open={delTarget !== null}
+        danger
+        title="Delete this component?"
+        message={delTarget ? '"' + delTarget.name + '" will be removed from your library. This cannot be undone.' : undefined}
+        confirmLabel="Delete"
+        onCancel={() => setDelTarget(null)}
+        onConfirm={() => {
+          const r = delTarget;
+          setDelTarget(null);
+          if (r) void onDelete(r);
+        }}
+      />
     </div>
   );
 }

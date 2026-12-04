@@ -1,10 +1,13 @@
 "use client";
 
+import { useAutoDismiss } from "@/lib/useAutoDismiss";
+
 import { useEffect, useState } from "react";
 import Icon from "@/components/Icon";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { CONTENT, SECTIONS, type Entry } from "@/lib/content";
 import { loadLiveContent } from "@/lib/live";
+import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
 
 type Pair = { en: string; ur: string };
 type Edits = Record<string, Pair>;
@@ -18,7 +21,10 @@ export default function ContentEditor() {
   const [section, setSection] = useState("All");
   const [editing, setEditing] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
+  useAutoDismiss(msg, setMsg);
   const [ask, setAsk] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  useUnsavedChanges(dirty);
 
   useEffect(() => {
     setLive(loadLiveContent());
@@ -41,6 +47,7 @@ export default function ContentEditor() {
   function update(e: Entry, patch: Partial<Pair>) {
     setEdits((prev) => ({ ...prev, [e.key]: { ...(prev[e.key] ?? base(e)), ...patch } }));
     setMsg("");
+    setDirty(true);
   }
 
   const changedCount = CONTENT.filter(isChanged).length;
@@ -64,6 +71,7 @@ export default function ContentEditor() {
       localStorage.setItem(KEY, JSON.stringify(out));
       setEdits(out);
       setEditing(null);
+      setDirty(false);
       setMsg("Draft saved on this device (" + Object.keys(out).length + " changes). Publishing will be connected to the backend later.");
     } catch {
       setMsg("Could not save (storage blocked or full).");
@@ -78,6 +86,7 @@ export default function ContentEditor() {
     } catch {
       /* ignore */
     }
+    setDirty(false);
     setMsg("Changes discarded.");
   }
 

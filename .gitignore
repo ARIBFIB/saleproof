@@ -15,3 +15,5 @@ uploads/
 *-code.txt
 key-files.txt
 audit-report.txt
+**/public/downloads/*
+!**/public/downloads/README.txt

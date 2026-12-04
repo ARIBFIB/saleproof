@@ -1,12 +1,17 @@
 "use client";
 
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useAutoDismiss } from "@/lib/useAutoDismiss";
+
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import Icon from "@/components/Icon";
 import { useEscape } from "@/lib/a11y";
 import MiniStat from "@/components/MiniStat";
 import {
   MAX_BYTES,
   dateLabel,
+  deleteMediaFile,
+  getMediaFile,
+  putMediaFile,
   extOf,
   formatSize,
   kindOf,
@@ -16,7 +21,7 @@ import {
   type Media,
 } from "@/lib/media";
 
-const TABS = ["All", "Images", "Documents"] as const;
+const TABS = ["All", "Images", "Documents", "Other"] as const;
 type Tab = (typeof TABS)[number];
 
 function Thumb({ m }: { m: Media }) {
@@ -26,7 +31,7 @@ function Thumb({ m }: { m: Media }) {
   }
   return (
     <div className="media-ph" style={{ background: tone(m.name) }}>
-      <Icon name={m.kind === "image" ? "image" : "type"} size={26} />
+      <Icon name={m.kind === "image" ? "image" : m.kind === "doc" ? "type" : "layout"} size={26} />
       <span>{extOf(m.name)}</span>
     </div>
   );
@@ -41,10 +46,56 @@ export default function MediaLibrary() {
   useEscape(confirmDel, () => setConfirmDel(false));
   const [dragging, setDragging] = useState(false);
   const [msg, setMsg] = useState("");
+  useAutoDismiss(msg, setMsg);
 
+  const itemsRef = useRef<Media[]>([]);
   useEffect(() => {
-    setItems(loadMedia());
+    itemsRef.current = items;
+  }, [items]);
+
+  // Load the list, then bring back the saved images so thumbnails stay after a refresh.
+  useEffect(() => {
+    const list = loadMedia();
+    setItems(list);
+    let alive = true;
+    const made: string[] = [];
+    (async () => {
+      const urls: Record<string, string> = {};
+      for (const m of list) {
+        if (m.kind !== "image") continue;
+        const b = await getMediaFile(m.id);
+        if (b) {
+          const u = URL.createObjectURL(b);
+          made.push(u);
+          urls[m.id] = u;
+        }
+      }
+      if (!alive) {
+        made.forEach((u) => URL.revokeObjectURL(u));
+        return;
+      }
+      setItems((prev) => prev.map((m) => (urls[m.id] && !m.url ? { ...m, url: urls[m.id] } : m)));
+    })();
+    return () => {
+      alive = false;
+    };
   }, []);
+
+  // Other file types: bring back the saved copy when the file is selected (needed for Download).
+  useEffect(() => {
+    if (!selected) return;
+    const cur = itemsRef.current.find((x) => x.id === selected);
+    if (!cur || cur.url) return;
+    let alive = true;
+    getMediaFile(selected).then((b) => {
+      if (!alive || !b) return;
+      const u = URL.createObjectURL(b);
+      setItems((prev) => prev.map((x) => (x.id === selected && !x.url ? { ...x, url: u } : x)));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [selected]);
 
   function persist(next: Media[]) {
     setItems(next);
@@ -62,10 +113,14 @@ export default function MediaLibrary() {
         return;
       }
       if (f.size > MAX_BYTES) {
-        skipped.push(f.name + " (over 5 MB)");
+        skipped.push(f.name + " (over 25 MB)");
         return;
       }
-      added.push({ id: "m" + Date.now() + "-" + i, name: f.name, size: f.size, kind, date: dateLabel(), url: URL.createObjectURL(f) });
+      const id = "m" + Date.now() + "-" + i;
+      void putMediaFile(id, f).then((ok) => {
+        if (!ok) setMsg("Could not keep " + f.name + " in this browser. It will be lost on refresh.");
+      });
+      added.push({ id, name: f.name, size: f.size, kind, date: dateLabel(), url: URL.createObjectURL(f) });
     });
     if (added.length > 0) {
       persist([...added, ...items]);
@@ -80,6 +135,7 @@ export default function MediaLibrary() {
 
   function remove(m: Media) {
     if (m.url) URL.revokeObjectURL(m.url);
+    void deleteMediaFile(m.id);
     persist(items.filter((x) => x.id !== m.id));
     setSelected(null);
     setConfirmDel(false);
@@ -94,6 +150,7 @@ export default function MediaLibrary() {
     return items.filter((m) => {
       if (tab === "Images" && m.kind !== "image") return false;
       if (tab === "Documents" && m.kind !== "doc") return false;
+      if (tab === "Other" && m.kind !== "other") return false;
       return !q || m.name.toLowerCase().includes(q);
     });
   }, [items, tab, deferredQuery]);
@@ -128,11 +185,10 @@ export default function MediaLibrary() {
           >
             <Icon name="upload" size={26} />
             <strong>Drop files here or click to browse</strong>
-            <span className="muted">PNG, JPG, GIF, WebP, SVG or PDF, up to 5 MB each</span>
+            <span className="muted">Images, PDF, documents or any file, up to 25 MB each. Installers (.exe, .apk, .ipa) go in App Downloads.</span>
             <input
               type="file"
               multiple
-              accept="image/*,application/pdf"
               className="sr-only"
               onChange={(ev) => {
                 addFiles(ev.target.files);
@@ -188,14 +244,14 @@ export default function MediaLibrary() {
               <strong className="media-fname">{current.name}</strong>
               <dl className="media-info">
                 <dt>Type</dt>
-                <dd>{extOf(current.name)} {current.kind === "image" ? "image" : "document"}</dd>
+                <dd>{extOf(current.name)} {current.kind === "image" ? "image" : current.kind === "doc" ? "document" : "file"}</dd>
                 <dt>Size</dt>
                 <dd>{formatSize(current.size)}</dd>
                 <dt>Uploaded</dt>
                 <dd>{current.date}</dd>
               </dl>
               {!current.url ? (
-                <p className="muted notice">Preview is only available for files uploaded in this session.</p>
+                <p className="muted notice">No stored copy of this file in this browser (sample entry, or uploaded before this update). Upload it again to keep a copy.</p>
               ) : null}
               <div className="pub-actions">
                 {confirmDel ? (
@@ -204,7 +260,10 @@ export default function MediaLibrary() {
                     <button type="button" className="btn" autoFocus onClick={() => setConfirmDel(false)}>Cancel</button>
                   </>
                 ) : (
-                  <button type="button" className="btn" onClick={() => setConfirmDel(true)}>Delete</button>
+                  <>
+                    {current.url ? <a className="btn" href={current.url} download={current.name}>Download</a> : null}
+                    <button type="button" className="btn" onClick={() => setConfirmDel(true)}>Delete</button>
+                  </>
                 )}
               </div>
             </>

@@ -1,8 +1,11 @@
 "use client";
 
+import { useAutoDismiss } from "@/lib/useAutoDismiss";
+
 import { useEffect, useState } from "react";
 import Icon from "@/components/Icon";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
 
 type Mode = "light" | "dark" | "system";
 type FontKey = "sans" | "serif" | "mono";
@@ -53,7 +56,10 @@ function readableOn(hex: string): string {
 export default function ThemeEditor() {
   const [c, setC] = useState<Config>(DEFAULTS);
   const [msg, setMsg] = useState("");
+  useAutoDismiss(msg, setMsg);
   const [ask, setAsk] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  useUnsavedChanges(dirty);
   const ratio = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c.primary) ? contrast(c.primary, readableOn(c.primary)) : 21;
 
   useEffect(() => {
@@ -68,6 +74,7 @@ export default function ThemeEditor() {
   const set = (patch: Partial<Config>) => {
     setC((prev) => ({ ...prev, ...patch }));
     setMsg("");
+    setDirty(true);
   };
 
   function onLogo(e: React.ChangeEvent<HTMLInputElement>) {
@@ -89,6 +96,7 @@ export default function ThemeEditor() {
   function save() {
     try {
       localStorage.setItem(KEY, JSON.stringify(c));
+      setDirty(false);
       setMsg("Draft saved on this device. Publishing will be connected to the backend later.");
     } catch {
       setMsg("Could not save (storage full or blocked). Try a smaller logo.");
@@ -102,6 +110,7 @@ export default function ThemeEditor() {
     } catch {
       /* ignore */
     }
+    setDirty(false);
     setMsg("Reset to defaults.");
   }
 

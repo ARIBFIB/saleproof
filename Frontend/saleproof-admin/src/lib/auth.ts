@@ -46,7 +46,7 @@ function clearLock(): void {
   }
 }
 
-function secondsLeft(): number {
+export function secondsLeft(): number {
   const left = readLock().until - Date.now();
   return left > 0 ? Math.ceil(left / 1000) : 0;
 }

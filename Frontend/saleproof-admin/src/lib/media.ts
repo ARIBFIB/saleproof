@@ -1,10 +1,10 @@
 // Placeholder data. Replace with api() calls (src/lib/api.ts) and real uploads when the backend is ready.
 
-export type MediaKind = "image" | "doc";
+export type MediaKind = "image" | "doc" | "other";
 export type Media = { id: string; name: string; size: number; kind: MediaKind; date: string; url?: string };
 
 export const MEDIA_KEY = "sp-admin-media";
-export const MAX_BYTES = 5 * 1024 * 1024;
+export const MAX_BYTES = 25 * 1024 * 1024;
 
 export const SEED: Media[] = [
   { id: "m1", name: "hero-banner.jpg", size: 412000, kind: "image", date: "27 Nov 2026" },
@@ -32,10 +32,10 @@ export function tone(name: string): string {
   return TONES[sum % TONES.length];
 }
 
-export function kindOf(name: string, type: string): MediaKind | null {
+export function kindOf(name: string, type: string): MediaKind {
   if (type.startsWith("image/") || /\.(png|jpe?g|gif|webp|svg)$/i.test(name)) return "image";
-  if (type === "application/pdf" || /\.pdf$/i.test(name)) return "doc";
-  return null;
+  if (type === "application/pdf" || /\.(pdf|docx?|xlsx?|pptx?|txt|csv)$/i.test(name)) return "doc";
+  return "other";
 }
 
 export function extOf(name: string): string {
@@ -74,5 +74,65 @@ export function saveMedia(list: Media[]): boolean {
     return true;
   } catch {
     return false;
+  }
+}
+
+// ---- file storage (IndexedDB): keeps the real files so previews and downloads survive a refresh ----
+const FILES_DB = "sp-admin-media-files";
+
+function openFilesDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(FILES_DB, 1);
+    req.onupgradeneeded = () => {
+      req.result.createObjectStore("files");
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function runFiles<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  const db = await openFilesDb();
+  return new Promise<T>((resolve, reject) => {
+    const tx = db.transaction("files", mode);
+    const rq = fn(tx.objectStore("files"));
+    tx.oncomplete = () => {
+      db.close();
+      resolve(rq.result);
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(tx.error);
+    };
+    tx.onabort = () => {
+      db.close();
+      reject(tx.error);
+    };
+  });
+}
+
+export async function putMediaFile(id: string, file: Blob): Promise<boolean> {
+  try {
+    await runFiles("readwrite", (s) => s.put(file, id));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function getMediaFile(id: string): Promise<Blob | null> {
+  try {
+    const b = await runFiles<unknown>("readonly", (s) => s.get(id));
+    return b instanceof Blob ? b : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteMediaFile(id: string): Promise<void> {
+  try {
+    await runFiles("readwrite", (s) => s.delete(id));
+  } catch {
+    /* nothing to delete */
   }
 }

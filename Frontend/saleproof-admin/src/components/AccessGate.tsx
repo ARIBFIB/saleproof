@@ -22,6 +22,7 @@ function lock(root: HTMLElement): void {
     if (el.hasAttribute("disabled") || isSafe(el)) return;
     el.setAttribute("disabled", "");
     el.setAttribute("data-ro", "1");
+    if (!el.hasAttribute("title")) el.setAttribute("title", "View-only: your role cannot change this");
   });
 }
 

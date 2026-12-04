@@ -13,6 +13,17 @@ export class ApiError extends Error {
 
 const TIMEOUT_MS = 15000;
 
+// Plain-language text for each kind of failure. The technical detail goes to the console only.
+export function friendlyMessage(status: number): string {
+  if (status === 0) return "The server did not answer in time. Check your connection and try again.";
+  if (status === 401) return "Your session ended. Please sign in again.";
+  if (status === 403) return "Your account does not have permission to do this.";
+  if (status === 404) return "We could not find what you asked for.";
+  if (status === 429) return "Too many requests. Please wait a moment and try again.";
+  if (status >= 500) return "Something went wrong on our side. Please try again in a moment.";
+  return "The request could not be completed. Check the details and try again.";
+}
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const token = getSession()?.token;
   const ctrl = new AbortController();
@@ -32,13 +43,16 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
       clearSession();
       window.location.assign("/login");
     }
-    if (!res.ok) throw new ApiError(res.status, "API " + res.status + " " + path);
+    if (!res.ok) {
+      console.warn("API " + res.status + " " + path);
+      throw new ApiError(res.status, friendlyMessage(res.status));
+    }
     if (res.status === 204) return undefined as T;
     const text = await res.text();
     return (text ? JSON.parse(text) : undefined) as T;
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") {
-      throw new ApiError(0, "Request timed out: " + path);
+      throw new ApiError(0, friendlyMessage(0));
     }
     throw err;
   } finally {

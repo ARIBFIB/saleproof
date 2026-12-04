@@ -6,13 +6,14 @@ if (-not (Test-Path -LiteralPath ".git")) { Write-Host "Is folder mein .git nahi
 # 1) .gitignore (sirf missing lines add hoti hain)
 $rules = @("node_modules/", ".next/", "out/", "dist/", "build/", "coverage/", "_backup/", "uploads/",
            ".env*", "!.env.example", "*.log", "*.pem", "*.key", "*.tsbuildinfo",
-           "*-code.txt", "key-files.txt", "audit-report.txt")
+           "*-code.txt", "key-files.txt", "audit-report.txt",
+           "**/public/downloads/*", "!**/public/downloads/README.txt")
 $old = @()
 if (Test-Path -LiteralPath ".gitignore") { $old = @(Get-Content -LiteralPath ".gitignore") }
 $new = @($rules | Where-Object { $old -notcontains $_ })
 if ($new.Count -gt 0) { Set-Content -LiteralPath ".gitignore" -Value ($old + $new) -Encoding ascii }
 
-# 2) Andar wale .git check (warna us folder ka code push nahi hota)
+# 2) Andar wale .git check
 $nested = @(Get-ChildItem -Path "Backend", "Frontend" -Recurse -Force -Filter ".git" -ErrorAction SilentlyContinue |
     Where-Object { $_.FullName -notmatch "node_modules" })
 if ($nested.Count -gt 0) {
@@ -30,15 +31,29 @@ $bad = @(git ls-files | Where-Object { $_ -match '(^|/)(\.env[^/]*|[^/]*\.pem|[^
 if ($bad.Count -gt 0) {
     Write-Host "Ruk gaya: ye secret files push ho sakti hain:" -ForegroundColor Red
     $bad | ForEach-Object { Write-Host "  $_" }
+    git reset -q
     exit 1
 }
 
-# 5) Commit aur push
+# 4b) Bari files (GitHub 100 MB se bari file reject karta hai)
+$big = @(git diff --cached --name-only |
+    Where-Object { Test-Path -LiteralPath $_ } |
+    ForEach-Object { Get-Item -LiteralPath $_ } |
+    Where-Object { $_.Length -gt 50MB })
+if ($big.Count -gt 0) {
+    Write-Host "Ruk gaya: ye files 50 MB se bari hain:" -ForegroundColor Red
+    $big | ForEach-Object { Write-Host ("  " + $_.FullName + " (" + [math]::Round($_.Length / 1MB) + " MB)") }
+    git reset -q
+    exit 1
+}
+
+# 5) Commit aur push (current branch par)
 git diff --cached --quiet
 if ($LASTEXITCODE -ne 0) {
     git commit -m $Message
     if ($LASTEXITCODE -ne 0) { Write-Host "Commit fail ho gaya." -ForegroundColor Red; exit 1 }
 }
-git push -u origin main
-if ($LASTEXITCODE -eq 0) { Write-Host "Push ho gaya." -ForegroundColor Green }
+$branch = (git rev-parse --abbrev-ref HEAD).Trim()
+git push -u origin $branch
+if ($LASTEXITCODE -eq 0) { Write-Host "Push ho gaya ($branch)." -ForegroundColor Green }
 else { Write-Host "Push fail ho gaya." -ForegroundColor Red; exit 1 }

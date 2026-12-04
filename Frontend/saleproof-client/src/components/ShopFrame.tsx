@@ -35,6 +35,7 @@ export default async function ShopFrame({ shop, dataset, children }: { shop: Sho
           <nav className="site-nav">
             {cfg ? <Link href={"/s/" + shop.sub} className="on">{cfg.nav}</Link> : null}
             {cartOn ? <CartLink sub={shop.sub} /> : null}
+            {feature(site, "downloads", true) && site.downloads && site.downloads.length > 0 ? <Link href="/downloads">{tr(site, lang, "downloads.title", "Downloads")}</Link> : null}
             <Link href="/">{tr(site, lang, "nav.home", "All shops")}</Link>
             {canSwitch ? <LangSwitch current={lang} /> : null}
           </nav>

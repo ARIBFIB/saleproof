@@ -1,5 +1,7 @@
 "use client";
 
+import { useAutoDismiss } from "@/lib/useAutoDismiss";
+
 import { useEffect, useState } from "react";
 import Icon from "@/components/Icon";
 import ShopIcon from "@/components/ShopIcon";
@@ -34,6 +36,7 @@ export default function SubdomainManager() {
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<Tab>("All");
   const [msg, setMsg] = useState("");
+  useAutoDismiss(msg, setMsg);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   useEscape(confirmId !== null, () => setConfirmId(null));
 

@@ -1,55 +1,102 @@
-# SaleProof Admin - change13.ps1  (Module 2: export published data only)
-# Run from the saleproof-admin folder:  .\change13.ps1
+# SaleProof Admin - change18.ps1  (Module: Feature Toggles - Downloads page and Item-page ad toggles, wired to the client)
+# Run from the saleproof-admin folder:  .\change18.ps1
+# Also patches ..\saleproof-client (toggles are read there).
 $ErrorActionPreference = "Stop"
 $root = (Get-Location).Path
 $utf8 = New-Object System.Text.UTF8Encoding($false)
-$backup = Join-Path $root ("_backup\change13-" + (Get-Date -Format "yyyyMMdd-HHmmss"))
+$backup = Join-Path $root ("_backup\change18-" + (Get-Date -Format "yyyyMMdd-HHmmss"))
 $plan = @{}
+$newFiles = @{}
 $problems = @()
 
-# Prepares a change in memory. Nothing is written until every file matches.
 function Add-Patch([string]$rel, [string]$marker, [object[]]$pairs) {
   $full = Join-Path $root $rel
   if (-not (Test-Path -LiteralPath $full)) { $script:problems += "$rel : file not found"; return }
   $raw = [System.IO.File]::ReadAllText($full)
   if ($raw.Contains($marker)) { Write-Host "  [skip] $rel already patched" -ForegroundColor DarkGray; return }
   $text = $raw.Replace("`r`n", "`n")
+  $bad = $false
   foreach ($p in $pairs) {
     $old = [string]$p[0]
+    $new = [string]$p[1]
+    if ($old -eq "") { $text = $text + $new; continue }
     $count = ($text.Split([string[]]@($old), [System.StringSplitOptions]::None)).Length - 1
-    if ($count -ne 1) { $script:problems += "$rel : expected 1 match, found $count : $old"; return }
-    $text = $text.Replace($old, [string]$p[1])
+    if ($count -ne 1) { $script:problems += "$rel : expected 1 match, found $count : $old"; $bad = $true; continue }
+    $text = $text.Replace($old, $new)
   }
+  if ($bad) { return }
   if ($raw.Contains("`r`n")) { $text = $text.Replace("`n", "`r`n") }
   $script:plan[$rel] = $text
 }
 
-Write-Host "=== change13: export published data only ===" -ForegroundColor Cyan
-$x = "src\components\ExportSiteData.tsx"
-Add-Patch $x "loadPending" @(
-  ,@('import { loadDraft as loadDraftFeatures, loadLive as loadLiveFeatures } from "@/lib/features";', "import { loadLive as loadLiveFeatures } from `"@/lib/features`";`nimport { loadPending } from `"@/lib/releases`";")
-  ,@('import { loadDraftContent, loadDraftTheme, loadLiveContent, loadLiveTheme, type Pair } from "@/lib/live";', 'import { loadLiveContent, loadLiveTheme, type Pair } from "@/lib/live";')
-  ,@('// Saved drafts count too, so what you see in the admin is what the client shows.', '// Only published (live) data is exported. Drafts wait for Publish Center.')
-  ,@("    const draftText = loadDraftContent();`n", '')
-  ,@('draftText[e.key] ?? liveText[e.key]', 'liveText[e.key]')
-  ,@(', ...(loadDraftTheme() ?? {}) };', ' };')
-  ,@('const features = { ...loadLiveFeatures(), ...loadDraftFeatures() };', 'const features = loadLiveFeatures();')
-  ,@('datasets.find((x) => x.id === assign[shop.id]);', 'datasets.find((x) => x.id === assign[shop.id] && x.published);')
-  ,@("      assign,`n", "      assign: Object.fromEntries(Object.entries(assign).filter(([, id]) => id in used)),`n")
-  ,@('setMsg("Downloaded site-data.json with "', "const waiting = loadPending().length;`n      setMsg((waiting > 0 ? `"Note: `" + waiting + `" unpublished draft group(s) were NOT included. Publish them first if needed. `" : `"`") + `"Downloaded site-data.json with `"")
-  ,@('It carries shops, data, ads,', 'Only published changes are included (shops and ads are always current). It carries shops, data, ads,')
-)
+function Add-NewFile([string]$rel, [string]$content) {
+  $full = Join-Path $root $rel
+  if (Test-Path -LiteralPath $full) { Write-Host "  [skip] $rel already exists" -ForegroundColor DarkGray; return }
+  $script:newFiles[$rel] = $content.Replace("`r`n", "`n").Replace("`n", "`r`n")
+}
 
-# Component design, background and border: export the LIVE choice, not the draft
-Add-Patch "src\lib\buttons.ts" "const cfg = readButton(COMPONENTS_LIVE_KEY)" @(
-  ,@("export function exportComponents() {`n  const cfg = loadButtonConfig();", "export function exportComponents() {`n  const cfg = readButton(COMPONENTS_LIVE_KEY) ?? DEFAULT_BUTTON;`n  const livePrimary = loadLiveTheme()?.primary;")
-  ,@('vars: buttonVars(cfg, themePrimary()),', 'vars: buttonVars(cfg, isHex(livePrimary) ? livePrimary : DEFAULT_ACCENT),')
+Write-Host "=== change18: Feature Toggles improvements ===" -ForegroundColor Cyan
+$p0_0o = @'
+  { key: "ad-side", label: "Sidebar ad"
+'@
+$p0_0n = @'
+  { key: "ad-detail", label: "Ad on item page", desc: "An ad at the bottom of every item page.", group: "Ad slots", on: true },
+  { key: "ad-side", label: "Sidebar ad"
+'@
+$p0_1o = @'
+  { key: "pwa", label: "Install app prompt"
+'@
+$p0_1n = @'
+  { key: "downloads", label: "Downloads page", desc: "Show the App Downloads page and its links on the client site.", group: "Experience", on: true },
+  { key: "pwa", label: "Install app prompt"
+'@
+Add-Patch "src\lib\features.ts" 'key: "ad-detail"' @(
+  ,@($p0_0o, $p0_0n)
+  ,@($p0_1o, $p0_1n)
 )
-Add-Patch "src\lib\backgrounds.ts" "const cfg = readBackground(BACKGROUND_LIVE_KEY) ??" @(
-  ,@("export function exportBackground() {`n  const cfg = loadBackgroundConfig();", "export function exportBackground() {`n  const cfg = readBackground(BACKGROUND_LIVE_KEY) ?? DEFAULT_BACKGROUND;")
+$p1_0o = @'
+const detailAd = pickAd(site, shop.id, "detail");
+'@
+$p1_0n = @'
+const detailAd = feature(site, "ad-detail", true) ? pickAd(site, shop.id, "detail") : null;
+'@
+Add-Patch "..\saleproof-client\src\app\s\[sub]\item\[i]\page.tsx" '"ad-detail"' @(
+  ,@($p1_0o, $p1_0n)
 )
-Add-Patch "src\lib\borders.ts" "const cfg = read(BORDER_LIVE_KEY) ??" @(
-  ,@("export function exportBorder() {`n  const cfg = loadBorderConfig();", "export function exportBorder() {`n  const cfg = read(BORDER_LIVE_KEY) ?? DEFAULT_BORDER;")
+$p2_0o = @'
+import { getLang, tr } from "@/lib/i18n";
+'@
+$p2_0n = @'
+import { getLang, tr } from "@/lib/i18n";
+import { feature } from "@/lib/settings";
+'@
+$p2_1o = @'
+const list = (site.downloads ?? []).filter(
+'@
+$p2_1n = @'
+const list = (feature(site, "downloads", true) ? site.downloads ?? [] : []).filter(
+'@
+Add-Patch "..\saleproof-client\src\app\downloads\page.tsx" '"downloads", true' @(
+  ,@($p2_0o, $p2_0n)
+  ,@($p2_1o, $p2_1n)
+)
+$p3_0o = @'
+{(site.downloads ?? []).length > 0 ? (
+'@
+$p3_0n = @'
+{feature(site, "downloads", true) && (site.downloads ?? []).length > 0 ? (
+'@
+Add-Patch "..\saleproof-client\src\app\page.tsx" 'feature(site, "downloads"' @(
+  ,@($p3_0o, $p3_0n)
+)
+$p4_0o = @'
+{site.downloads && site.downloads.length > 0 ? <Link
+'@
+$p4_0n = @'
+{feature(site, "downloads", true) && site.downloads && site.downloads.length > 0 ? <Link
+'@
+Add-Patch "..\saleproof-client\src\components\ShopFrame.tsx" 'feature(site, "downloads"' @(
+  ,@($p4_0o, $p4_0n)
 )
 
 if ($problems.Count -gt 0) {
@@ -60,15 +107,33 @@ if ($problems.Count -gt 0) {
 
 foreach ($rel in $plan.Keys) {
   $full = Join-Path $root $rel
-  $copy = Join-Path $backup $rel
-  New-Item -ItemType Directory -Path (Split-Path -Parent $copy) -Force | Out-Null
+  $copy = Join-Path $backup ($rel -replace '^\.\.\\saleproof-client', '__client')
+  [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $copy))
   Copy-Item -LiteralPath $full -Destination $copy -Force
   [System.IO.File]::WriteAllText($full, $plan[$rel], $utf8)
   Write-Host "  [OK] $rel" -ForegroundColor Green
 }
+foreach ($rel in $newFiles.Keys) {
+  $full = Join-Path $root $rel
+  [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $full))
+  [System.IO.File]::WriteAllText($full, $newFiles[$rel], $utf8)
+  Write-Host "  [NEW] $rel" -ForegroundColor Green
+}
 
-Write-Host "TypeScript check..." -ForegroundColor Yellow
+Write-Host "TypeScript check (admin)..." -ForegroundColor Yellow
 cmd /c "npx tsc --noEmit 2>&1"
-if ($LASTEXITCODE -eq 0) { Write-Host "No TypeScript errors." -ForegroundColor Green }
-else { Write-Host "TypeScript errors above. Send me the output." -ForegroundColor Red }
+if ($LASTEXITCODE -eq 0) { Write-Host "Admin: no TypeScript errors." -ForegroundColor Green }
+else { Write-Host "Admin TypeScript errors above. Send me the output." -ForegroundColor Red }
+
+$client = Join-Path $root "..\saleproof-client"
+if (Test-Path -LiteralPath (Join-Path $client "node_modules")) {
+  Write-Host "TypeScript check (client)..." -ForegroundColor Yellow
+  Push-Location $client
+  cmd /c "npx tsc --noEmit 2>&1"
+  if ($LASTEXITCODE -eq 0) { Write-Host "Client: no TypeScript errors." -ForegroundColor Green }
+  else { Write-Host "Client TypeScript errors above. Send me the output." -ForegroundColor Red }
+  Pop-Location
+}
 if ($plan.Count -gt 0) { Write-Host "Backup: $backup" -ForegroundColor DarkGray }
+Write-Host ""
+Write-Host "Next: open http://localhost:3001/feature-toggles, find Downloads page and Ad on item page, publish, then Export site data." -ForegroundColor Cyan

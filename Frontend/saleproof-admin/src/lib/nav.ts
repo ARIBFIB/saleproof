@@ -18,6 +18,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/component-designer", label: "Component Designer", desc: "Pick ready-made designs for buttons and other client site parts.", icon: "layout" },
       { href: "/add-component", label: "Add Component", desc: "Paste a component prompt, preview it and save it to your component library.", icon: "layout" },
       { href: "/media-library", label: "Media Library", desc: "Upload and manage images and files.", icon: "image" },
+      { href: "/downloads-manager", label: "App Downloads", desc: "Upload .exe, .apk, .ipa or any file and show it as a download on the client site.", icon: "download" },
       { href: "/ads-manager", label: "Ads Manager", desc: "Create banners and choose where they show on client sites.", icon: "trending" },
     ],
   },

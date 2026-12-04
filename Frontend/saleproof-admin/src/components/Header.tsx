@@ -17,29 +17,9 @@ function greeting(): string {
   return "Good Evening";
 }
 
-function Switch({ label, on, onChange }: { label: string; on: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <div className="switch-row">
-      <span>{label}</span>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={on}
-        aria-label={label}
-        className={"switch" + (on ? " on" : "")}
-        onClick={() => onChange(!on)}
-      >
-        <span className="knob" />
-      </button>
-    </div>
-  );
-}
-
 function Header({ onToggle }: { onToggle: () => void }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [dnd, setDnd] = useState(false);
-  const [notify, setNotify] = useState(true);
   const [who, setWho] = useState({ name: "Admin", role: "Project Admin", initial: "A" });
   const ref = useRef<HTMLDivElement>(null);
   const pending = usePendingCount();
@@ -208,22 +188,9 @@ function Header({ onToggle }: { onToggle: () => void }) {
               <span className="muted">{who.role}</span>
             </div>
 
-            <div className="menu-card">
-              <strong>{draftsLabel(pending)}</strong>
-              <p>Review your changes and publish them to the client site.</p>
-              <Link href="/publish-center" className="btn btn-warn" onClick={() => setOpen(false)}>
-                Open Publish Center
-              </Link>
-            </div>
-
-            <div className="menu-switches">
-              <Switch label="Start DND Mode" on={dnd} onChange={setDnd} />
-              <Switch label="Allow Notifications" on={notify} onChange={setNotify} />
-            </div>
-
             {canOpen(role, "/admin-users") ? (
               <Link href="/admin-users" className="menu-item" onClick={() => setOpen(false)}>
-                <Icon name="settings" size={18} /> Account settings
+                <Icon name="users" size={18} /> Admin users
               </Link>
             ) : null}
             <button type="button" className="menu-item" onClick={signOut}>

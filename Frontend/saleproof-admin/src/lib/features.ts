@@ -30,9 +30,11 @@ export const FEATURES: Feature[] = [
 
   { key: "ad-top", label: "Top banner ad", desc: "One wide banner above the page content.", group: "Ad slots", on: false },
   { key: "ad-list", label: "Ad between list items", desc: "An ad card after every few items.", group: "Ad slots", on: false },
+  { key: "ad-detail", label: "Ad on item page", desc: "An ad at the bottom of every item page.", group: "Ad slots", on: true },
   { key: "ad-side", label: "Sidebar ad", desc: "A tall ad beside the list on large screens.", group: "Ad slots", on: false },
 
   { key: "dark", label: "Dark mode on client site", desc: "Follow the visitor's device setting.", group: "Experience", on: true },
+  { key: "downloads", label: "Downloads page", desc: "Show the App Downloads page and its links on the client site.", group: "Experience", on: true },
   { key: "pwa", label: "Install app prompt", desc: "Offer Add to Home screen on phones.", group: "Experience", on: false },
 ];
 

@@ -20,5 +20,5 @@ export function slot(row: Row, map: Record<string, string>, name: string, max = 
 }
 
 export function isImage(s: string): boolean {
-  return /^https?:\/\//i.test(s);
+  return /^https?:\/\//i.test(s) || /^data:image\/(png|jpe?g|webp|gif);base64,/i.test(s);
 }

@@ -30,7 +30,20 @@ export type SiteData = {
   datasets: Record<string, Dataset>;
   assign: Record<string, string>;
   ads?: Ad[];
+  downloads?: DownloadItem[];
   settings?: Settings;
+};
+
+export type DownloadItem = {
+  id: string;
+  title: string;
+  desc: string;
+  version: string;
+  platform: string;
+  size: number;
+  fileName: string;
+  href: string;
+  external: boolean;
 };
 
 export type AdSlot = "top" | "inline" | "detail";

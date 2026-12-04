@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import Icon from "@/components/Icon";
-import { loadAds } from "@/lib/ads";
+import { loadAds } from "@/lib/ads";
+import { exportDownloads } from "@/lib/downloads";
 import { loadAssign } from "@/lib/assign";
 import { CONTENT } from "@/lib/content";
 import { loadLive as loadLiveFeatures } from "@/lib/features";
@@ -50,6 +51,7 @@ export default function ExportSiteData() {
       datasets: used,
       assign: Object.fromEntries(Object.entries(assign).filter(([, id]) => id in used)),
       settings: { theme, content, features, components },
+      downloads: exportDownloads(),
       ads: ads.map((a) => ({
         id: a.id,
         title: a.title,

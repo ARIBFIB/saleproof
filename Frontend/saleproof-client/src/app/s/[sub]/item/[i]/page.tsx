@@ -26,7 +26,7 @@ export default async function ItemPage({ params }: { params: Promise<{ sub: stri
   const phone = cfg.call ? slot(row, dataset.map, cfg.call) : "";
   const keys = Object.keys(row);
   const site = await loadSite();
-  const detailAd = pickAd(site, shop.id, "detail");
+  const detailAd = feature(site, "ad-detail", true) ? pickAd(site, shop.id, "detail") : null;
   const ordering = feature(site, "ordering", true);
 
   return (

@@ -93,7 +93,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 lineHeight: 1,
               }}
             >
-              <span aria-hidden="true">Ãƒâ€”</span>
+              <span aria-hidden="true">&times;</span>
             </button>
           )}
         </div>

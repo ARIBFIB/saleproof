@@ -1,5 +1,7 @@
 "use client";
 
+import { useAutoDismiss } from "@/lib/useAutoDismiss";
+
 import { useEffect, useState } from "react";
 import Icon from "@/components/Icon";
 import { useEscape } from "@/lib/a11y";
@@ -23,6 +25,7 @@ export default function AdsManager() {
   const [ads, setAds] = useState<Ad[]>([]);
   const [shops, setShops] = useState<Shop[]>([]);
   const [msg, setMsg] = useState("");
+  useAutoDismiss(msg, setMsg);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   useEscape(confirmId !== null, () => setConfirmId(null));
 
@@ -37,6 +40,7 @@ export default function AdsManager() {
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [error, setError] = useState("");
+  const [editId, setEditId] = useState<string | null>(null);
 
   useEffect(() => {
     setAds(loadAds());
@@ -49,6 +53,7 @@ export default function AdsManager() {
   }
 
   function closeForm() {
+    setEditId(null);
     setFormOpen(false);
     setTitle("");
     setText("");
@@ -77,8 +82,9 @@ export default function AdsManager() {
       setError("Choose at least one shop, or switch to All shops.");
       return;
     }
+    const prev = editId ? ads.find((a) => a.id === editId) : undefined;
     const ad: Ad = {
-      id: "a" + Date.now(),
+      id: prev ? prev.id : "a" + Date.now(),
       title: title.trim(),
       text: text.trim(),
       image: image.trim(),
@@ -87,12 +93,63 @@ export default function AdsManager() {
       target: mode === "all" ? [] : picked,
       start,
       end,
-      active: true,
-      created: dateLabel(),
+      active: prev ? prev.active : true,
+      created: prev ? prev.created : dateLabel(),
     };
-    persist([ad, ...ads]);
-    setMsg('"' + ad.title + '" was created. Use Subdomain Manager > Export site data to send it to the client site.');
+    persist(prev ? ads.map((a) => (a.id === prev.id ? ad : a)) : [ad, ...ads]);
+    setMsg('"' + ad.title + '" was ' + (prev ? "updated" : "created") + '. Use Subdomain Manager > Export site data to send it to the client site.');
     closeForm();
+  }
+
+  function startEdit(a: Ad) {
+    setEditId(a.id);
+    setTitle(a.title);
+    setText(a.text);
+    setImage(a.image);
+    setLink(a.link);
+    setSlot(a.slot);
+    setMode(a.target.length === 0 ? "all" : "some");
+    setPicked(a.target);
+    setStart(a.start);
+    setEnd(a.end);
+    setError("");
+    setMsg("");
+    setConfirmId(null);
+    setFormOpen(true);
+  }
+
+  // Resizes the chosen picture to 800 px wide and keeps it inside the ad, so it travels with Export site data.
+  function pickImage(f: File | null) {
+    if (!f) return;
+    if (!f.type.startsWith("image/") || f.type === "image/svg+xml") {
+      setError("Choose a PNG, JPG, WebP or GIF picture.");
+      return;
+    }
+    const url = URL.createObjectURL(f);
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, 800 / img.width);
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(img.width * scale));
+      c.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = c.getContext("2d");
+      if (!ctx) {
+        URL.revokeObjectURL(url);
+        setError("This browser cannot resize pictures.");
+        return;
+      }
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      setImage(c.toDataURL("image/jpeg", 0.82));
+      setError("");
+      URL.revokeObjectURL(url);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      setError("Could not read that picture.");
+    };
+    img.src = url;
   }
 
   function toggle(id: string) {
@@ -167,8 +224,27 @@ export default function AdsManager() {
                 <input id="ad-link" value={link} onChange={(ev) => { setLink(ev.target.value); setError(""); }} placeholder="https://example.com/offer" />
               </div>
               <div className="field">
-                <label htmlFor="ad-image">Image link (optional)</label>
-                <input id="ad-image" value={image} onChange={(ev) => { setImage(ev.target.value); setError(""); }} placeholder="https://example.com/banner.jpg" />
+                <label htmlFor="ad-image">Image (optional)</label>
+                {image.startsWith("data:image/") ? (
+                  <div className="pub-actions">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={image} alt="Ad picture" style={{ height: 48, borderRadius: 8 }} />
+                    <button type="button" className="btn" onClick={() => setImage("")}>Remove picture</button>
+                  </div>
+                ) : (
+                  <>
+                    <input id="ad-image" value={image} onChange={(ev) => { setImage(ev.target.value); setError(""); }} placeholder="https://example.com/banner.jpg" />
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      aria-label="Upload an ad picture"
+                      onChange={(ev) => {
+                        pickImage(ev.target.files?.[0] ?? null);
+                        ev.target.value = "";
+                      }}
+                    />
+                  </>
+                )}
               </div>
               <div className="field">
                 <label htmlFor="ad-slot">Where it shows</label>
@@ -217,7 +293,7 @@ export default function AdsManager() {
             {error ? <p role="alert" className="form-error">{error}</p> : null}
             <div className="pub-actions">
               <button type="button" className="btn btn-primary" onClick={create}>
-                <Icon name="check" size={18} /> Create ad
+                <Icon name="check" size={18} /> {editId ? "Save changes" : "Create ad"}
               </button>
               <button type="button" className="btn" onClick={closeForm}>Cancel</button>
             </div>
@@ -260,6 +336,7 @@ export default function AdsManager() {
                           </>
                         ) : (
                           <>
+                            <button type="button" className="btn" onClick={() => startEdit(a)}>Edit</button>
                             <button type="button" className="btn" onClick={() => toggle(a.id)}>{a.active ? "Pause" : "Activate"}</button>
                             <button type="button" className="btn" aria-label={"Remove " + a.title} onClick={() => setConfirmId(a.id)}>Remove</button>
                           </>

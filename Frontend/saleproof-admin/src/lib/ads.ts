@@ -51,7 +51,7 @@ const URL_RE = /^https?:\/\/\S+$/i;
 export function checkAd(f: { title: string; link: string; image: string; start: string; end: string }): string {
   if (f.title.trim().length < 3) return "Enter an ad title (at least 3 characters).";
   if (!URL_RE.test(f.link.trim())) return "The link must start with http:// or https://";
-  if (f.image.trim() !== "" && !URL_RE.test(f.image.trim())) return "The image link must start with http:// or https://";
+  if (f.image.trim() !== "" && !URL_RE.test(f.image.trim()) && !f.image.startsWith("data:image/")) return "The image link must start with http:// or https://, or upload a picture.";
   if (f.start && f.end && f.end < f.start) return "The end date must be on or after the start date.";
   return "";
 }

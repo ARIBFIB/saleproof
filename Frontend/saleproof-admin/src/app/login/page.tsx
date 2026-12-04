@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
-import { AUTH_MODE, login } from "@/lib/auth";
+import { AUTH_MODE, login, secondsLeft } from "@/lib/auth";
 import { getSession } from "@/lib/session";
 
 export default function LoginPage() {
@@ -16,12 +16,25 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(false);
+  const [wait, setWait] = useState(0);
+
+  // Counts the lock-out down live, so the person sees when sign-in works again.
+  useEffect(() => {
+    if (wait <= 0) return;
+    const timer = window.setTimeout(() => {
+      const left = secondsLeft();
+      setWait(left);
+      if (left === 0) setError("");
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [wait]);
 
   useEffect(() => {
     if (getSession()) {
       router.replace("/");
       return;
     }
+    setWait(secondsLeft());
     if (new URLSearchParams(window.location.search).get("expired") === "1") {
       setNotice("Your session ended. Please sign in again.");
     }
@@ -35,7 +48,10 @@ export default function LoginPage() {
     const res = await login(email, password, keep);
     setLoading(false);
     if (res.ok) router.replace("/");
-    else setError(res.error);
+    else {
+      setError(res.error);
+      setWait(secondsLeft());
+    }
   }
 
   return (
@@ -51,9 +67,9 @@ export default function LoginPage() {
 
         {notice ? <p role="status" className="muted notice" style={{ margin: 0, textAlign: "center" }}>{notice}</p> : null}
 
-        <form className="login-form" onSubmit={submit}>
+        <form className="login-form" onSubmit={submit} noValidate>
           <div className="float-field">
-            <label htmlFor="email">Email Address / Username</label>
+            <label htmlFor="email">Email address</label>
             <input
               id="email"
               type="email"
@@ -89,8 +105,8 @@ export default function LoginPage() {
 
           {error ? <p role="alert" className="form-error" style={{ margin: 0 }}>{error}</p> : null}
 
-          <button type="submit" className="btn btn-primary btn-block" disabled={loading}>
-            {loading ? "Signing in..." : "Sign In"}
+          <button type="submit" className="btn btn-primary btn-block" disabled={loading || wait > 0}>
+            {loading ? "Signing in..." : wait > 0 ? "Try again in " + wait + "s" : "Sign In"}
           </button>
         </form>
 
