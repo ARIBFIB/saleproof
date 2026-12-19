@@ -1,10 +1,12 @@
 import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
 import { FastifyAdapter, type NestFastifyApplication } from "@nestjs/platform-fastify";
+import { Logger } from "nestjs-pino";
 import { AppModule } from "./app.module";
 import { loadConfig } from "./config/config";
 import { closeDb, connectDb } from "./db/db";
 import { ensureIndexes } from "./auth/mongoStore";
+import { setupDocs } from "./docs";
 import { setupApp } from "./setup";
 
 async function main(): Promise<void> {
@@ -18,11 +20,13 @@ async function main(): Promise<void> {
   await ensureIndexes();
 
   const app = await NestFactory.create<NestFastifyApplication>(
-    AppModule.register(),
+    AppModule.register({ logLevel: config.logLevel }),
     new FastifyAdapter({ bodyLimit: 2 * 1024 * 1024 }),
-    { logger: config.logLevel === "silent" ? false : ["error", "warn", "log"] },
+    { bufferLogs: true },
   );
+  app.useLogger(app.get(Logger));
   await setupApp(app, config.corsOrigins);
+  setupDocs(app);
   app.enableShutdownHooks();
   app.getHttpAdapter().getInstance().addHook("onClose", async () => closeDb());
   await app.listen(config.port, config.host);
