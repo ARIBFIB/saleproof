@@ -44,5 +44,7 @@ export const themeKind: DocKind = {
   pending: (draft) => (draft ? { title: "Theme settings updated", meta: "Theme Manager - colors, font, logo" } : null),
 };
 
-export const KINDS: Record<string, DocKind> = { content: contentKind, theme: themeKind };
+import { adsKind, featuresKind } from "./moreKinds.ts";
+
+export const KINDS: Record<string, DocKind> = { content: contentKind, theme: themeKind, features: featuresKind, ads: adsKind };
 export const KIND_IDS = Object.keys(KINDS);

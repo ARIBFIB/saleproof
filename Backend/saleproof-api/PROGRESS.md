@@ -14,9 +14,12 @@ Updated by each change script. Status is only marked Done after tests passed.
 | 4 | Data Manager API: list (page, search, format / status filter, sort, counts), upload as draft, edit draft, remove, shop assignment checked, waiting list and publish / discard in Publish Center | Done | change36 - change38 |
 | 5 | Media Library API: upload (file is the request body), list (page, search, kind filter, sort, counts), preview / download file, rename, delete | Done | change39 |
 | 5 | Downloads API: add file or link (draft), upload file, edit details, switch on / off, delete, waiting list and publish / discard in Publish Center | Done | change39 |
-| 6 | Ads Manager, Feature Toggles, Integrations | Todo | |
+| 6 | Feature Toggles API: list, save draft (only real changes kept), discard, publish in Publish Center | Done | change40 |
+| 6 | Ads Manager API: list, save whole ad list as draft (checked links, images, dates), discard, publish in Publish Center | Done | change40 |
+| 6 | Integrations API (Owner only): list, save, remove. Secret fields are encrypted (SECRETS_KEY) and never sent back | Done | change40 |
 | 7 | Publish Center history (versions, rollback), Backup / Restore, Overview numbers | Todo | |
-| 8 | Public read API for saleproof-client | Todo | |
+| 8 | Public read API for saleproof-client: GET /public/site (live content, theme, features, ads for a shop) | Done (part) | change40 |
+| 8 | Public read API: GET /public/shops/:sub, /public/shops/:sub/data, /public/downloads, /public/downloads/:id/file | Done | change41 |
 | 9 | Forgot-password by email (needs the email service from Integrations) | Todo | |
 
 Known limits right now
@@ -33,5 +36,9 @@ Known limits right now
 - Uploaded files are kept in the UPLOAD_DIR folder (default uploads/, not in git) and their details in MongoDB. Back up the folder together with the database. Media Library files up to 25 MB, Downloads up to 500 MB. Pages and programs (html, js, exe...) are refused in the Media Library.
 - A live download keeps its file (a new file means a new download). Its title, description, version, link and on / off can still be changed and apply at once. Versions and rollback come with module 7.
 - Files are not deleted when a shop or page still shows them, because nothing stores that link yet. The public read API (module 8) will serve published downloads.
+- Feature Toggles and Ads Manager publish with the others in Publish Center. Ads target shop ids as given (the API does not check that a shop exists yet). A live ad also needs its slot switched on in Feature Toggles (ad-top, ad-list, ad-detail) to be shown on GET /public/site.
+- Integrations: set SECRETS_KEY in .env (see .env.example) before saving secret fields. Keep a copy of the key: without it saved secrets cannot be read. Plain (non-secret) fields work without it. Nothing reads these secrets yet; the email and payment modules will decrypt them on the server only.
+- GET /public/site only shows published (live) values, never drafts. It needs no sign-in and is cached for 30 seconds.
+- Public shop routes show only shops that are live; a paused, pending or unknown shop is a plain 404. Shop data is shown only when its data set is published. Public downloads show only published and switched-on items, and the page can be hidden with the Downloads page switch in Feature Toggles. Download files are served by this API (the client site does not need them in its public folder). Visitors are limited to 30 file downloads a minute per address.
 
 Tests: npm run check (typecheck + unit tests, no database needed). npm run test:db (real database, temporary database that is deleted).

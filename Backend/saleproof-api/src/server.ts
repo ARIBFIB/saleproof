@@ -8,10 +8,12 @@ import { closeDb, connectDb, pingDb } from "./db.ts";
 import { ensureDownloadIndexes, mongoDownloadStore } from "./downloads/mongoStore.ts";
 import { diskStorage } from "./files/diskStorage.ts";
 import { ensureMediaIndexes, mongoMediaStore } from "./media/mongoStore.ts";
+import { ensureIntegrationIndexes, mongoIntegrationStore } from "./integrations/mongoStore.ts";
+import { parseSecretsKey } from "./integrations/secrets.ts";
 
 async function main(): Promise<void> {
   const config = loadConfig();
-  const app = await buildApp(config, { ping: pingDb, store: mongoStore, admin: mongoStore, shops: mongoShopStore, site: mongoSiteStore, datasets: mongoDatasetStore, media: mongoMediaStore, downloads: mongoDownloadStore, files: diskStorage(config.uploadDir) });
+  const app = await buildApp(config, { ping: pingDb, store: mongoStore, admin: mongoStore, shops: mongoShopStore, site: mongoSiteStore, datasets: mongoDatasetStore, media: mongoMediaStore, downloads: mongoDownloadStore, files: diskStorage(config.uploadDir), integrations: mongoIntegrationStore, secretsKey: parseSecretsKey(process.env.SECRETS_KEY) });
 
   try {
     await connectDb(config);
@@ -25,6 +27,7 @@ async function main(): Promise<void> {
   await ensureDatasetIndexes();
   await ensureMediaIndexes();
   await ensureDownloadIndexes();
+  await ensureIntegrationIndexes();
   app.log.info("MongoDB connected");
 
   const stop = async () => {

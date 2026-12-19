@@ -20,8 +20,13 @@ import type { FileStorage } from "./files/storage.ts";
 import { mediaRoutes } from "./media/routes.ts";
 import type { MediaStore } from "./media/store.ts";
 import type { PublishHook } from "./site/hooks.ts";
+import { integrationRoutes } from "./integrations/routes.ts";
+import type { IntegrationStore } from "./integrations/store.ts";
+import { publicRoutes } from "./site/publicRoutes.ts";
+import { settingsRoutes } from "./site/settingsRoutes.ts";
+import { publicApiRoutes } from "./public/routes.ts";
 
-type Deps = { ping: () => Promise<boolean>; store?: AuthStore; admin?: AdminStore; shops?: ShopStore; site?: SiteStore; datasets?: DatasetStore; media?: MediaStore; downloads?: DownloadStore; files?: FileStorage };
+type Deps = { ping: () => Promise<boolean>; store?: AuthStore; admin?: AdminStore; shops?: ShopStore; site?: SiteStore; datasets?: DatasetStore; media?: MediaStore; downloads?: DownloadStore; files?: FileStorage; integrations?: IntegrationStore; secretsKey?: Buffer | null };
 
 export async function buildApp(config: Pick<Config, "corsOrigins" | "logLevel">, deps: Deps) {
   const app = Fastify({
@@ -59,8 +64,18 @@ export async function buildApp(config: Pick<Config, "corsOrigins" | "logLevel">,
       hooks.push(downloadsHook(deps.downloads, deps.files));
     }
     if (deps.site) await siteRoutes(app, deps.site, guards, deps.shops && deps.datasets ? { datasets: deps.datasets, shops: deps.shops } : undefined, hooks);
+    // Feature Toggles and Ads Manager use the same draft / live copies as Content and Theme.
+    if (deps.site) {
+      await settingsRoutes(app, deps.site, guards);
+      await publicRoutes(app, deps.site);
+    }
+    // Integrations are Owner only. Secrets are encrypted with SECRETS_KEY.
+    if (deps.integrations) await integrationRoutes(app, deps.integrations, guards, deps.secretsKey ?? null);
   }
 
+  // Read-only routes for saleproof-client (no sign-in): live shops, published data, live downloads.
+  await publicApiRoutes(app, { shops: deps.shops, datasets: deps.datasets, downloads: deps.downloads, files: deps.files, site: deps.site });
+
   app.get("/health", async (_req, reply) => {
     const db = await deps.ping();
     return reply.status(db ? 200 : 503).send({ ok: db, db: db ? "connected" : "down" });
