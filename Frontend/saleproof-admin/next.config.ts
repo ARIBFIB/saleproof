@@ -13,6 +13,11 @@ function originOf(url: string | undefined): string {
 // The backend (same variable src/lib/api.ts uses).
 const API = originOf(process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000");
 
+// A production admin that talks to its backend over plain http sends the sign-in password in the clear.
+if (!isDev && process.env.NEXT_PUBLIC_AUTH_MODE === "api" && /^http:\/\/(?!localhost|127\.0\.0\.1)/.test(process.env.NEXT_PUBLIC_API_URL ?? "")) {
+  console.warn("[saleproof-admin] NEXT_PUBLIC_API_URL is plain http. Use https in production.");
+}
+
 function policy(parts: string[]): string {
   return parts.join("; ");
 }
@@ -56,6 +61,10 @@ const COMMON = [
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+  // Other sites cannot embed this site's files, and old Flash/PDF policy files are ignored.
+  { key: "Cross-Origin-Resource-Policy", value: "same-origin" },
+  { key: "X-Permitted-Cross-Domain-Policies", value: "none" },
+  { key: "X-DNS-Prefetch-Control", value: "off" },
   // Browsers ignore this on plain http, so it only matters once the admin runs on https.
   ...(isDev ? [] : [{ key: "Strict-Transport-Security", value: "max-age=15552000" }]),
 ];
