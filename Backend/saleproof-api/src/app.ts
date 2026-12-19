@@ -23,10 +23,16 @@ import type { PublishHook } from "./site/hooks.ts";
 import { integrationRoutes } from "./integrations/routes.ts";
 import type { IntegrationStore } from "./integrations/store.ts";
 import { publicRoutes } from "./site/publicRoutes.ts";
-import { settingsRoutes } from "./site/settingsRoutes.ts";
-import { publicApiRoutes } from "./public/routes.ts";
+import { settingsRoutes } from "./site/settingsRoutes.ts";
 
-type Deps = { ping: () => Promise<boolean>; store?: AuthStore; admin?: AdminStore; shops?: ShopStore; site?: SiteStore; datasets?: DatasetStore; media?: MediaStore; downloads?: DownloadStore; files?: FileStorage; integrations?: IntegrationStore; secretsKey?: Buffer | null };
+import { publicApiRoutes } from "./public/routes.ts";
+import type { HistoryStore } from "./history/store.ts";
+import { withHistory } from "./history/withHistory.ts";
+import { historyRoutes } from "./history/routes.ts";
+import { backupRoutes } from "./backup/routes.ts";
+import { overviewRoutes } from "./overview/routes.ts";
+
+type Deps = { ping: () => Promise<boolean>; store?: AuthStore; admin?: AdminStore; shops?: ShopStore; site?: SiteStore; datasets?: DatasetStore; media?: MediaStore; downloads?: DownloadStore; files?: FileStorage; integrations?: IntegrationStore; secretsKey?: Buffer | null; history?: HistoryStore };
 
 export async function buildApp(config: Pick<Config, "corsOrigins" | "logLevel">, deps: Deps) {
   const app = Fastify({
@@ -63,19 +69,27 @@ export async function buildApp(config: Pick<Config, "corsOrigins" | "logLevel">,
       await downloadRoutes(app, deps.downloads, deps.files, guards);
       hooks.push(downloadsHook(deps.downloads, deps.files));
     }
-    if (deps.site) await siteRoutes(app, deps.site, guards, deps.shops && deps.datasets ? { datasets: deps.datasets, shops: deps.shops } : undefined, hooks);
+    // With a history store, every publish is remembered and can be rolled back.
+    const site = deps.site && deps.history ? withHistory(deps.site, deps.history) : deps.site;
+    if (site) await siteRoutes(app, site, guards, deps.shops && deps.datasets ? { datasets: deps.datasets, shops: deps.shops } : undefined, hooks);
     // Feature Toggles and Ads Manager use the same draft / live copies as Content and Theme.
-    if (deps.site) {
-      await settingsRoutes(app, deps.site, guards);
-      await publicRoutes(app, deps.site);
+    if (site) {
+      await settingsRoutes(app, site, guards);
+      await publicRoutes(app, site);
+      await backupRoutes(app, site, guards);
+      if (deps.history) await historyRoutes(app, site, deps.history, guards);
     }
+    await overviewRoutes(app, { shops: deps.shops, datasets: deps.datasets, media: deps.media, downloads: deps.downloads, site: deps.site }, guards);
     // Integrations are Owner only. Secrets are encrypted with SECRETS_KEY.
     if (deps.integrations) await integrationRoutes(app, deps.integrations, guards, deps.secretsKey ?? null);
   }
 
-  // Read-only routes for saleproof-client (no sign-in): live shops, published data, live downloads.
-  await publicApiRoutes(app, { shops: deps.shops, datasets: deps.datasets, downloads: deps.downloads, files: deps.files, site: deps.site });
-
+  // Read-only routes for saleproof-client (no sign-in): live shops, published data, live downloads.
+
+  await publicApiRoutes(app, { shops: deps.shops, datasets: deps.datasets, downloads: deps.downloads, files: deps.files, site: deps.site });
+
+
+
   app.get("/health", async (_req, reply) => {
     const db = await deps.ping();
     return reply.status(db ? 200 : 503).send({ ok: db, db: db ? "connected" : "down" });
