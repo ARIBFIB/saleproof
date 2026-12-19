@@ -47,13 +47,29 @@ if ($big.Count -gt 0) {
     exit 1
 }
 
-# 5) Commit aur push (current branch par)
+# 5) Commit
 git diff --cached --quiet
 if ($LASTEXITCODE -ne 0) {
     git commit -m $Message
     if ($LASTEXITCODE -ne 0) { Write-Host "Commit fail ho gaya." -ForegroundColor Red; exit 1 }
 }
 $branch = (git rev-parse --abbrev-ref HEAD).Trim()
+
+# 6) Remote ke naye commits (jaise Claude ke antd changes) apne commits ke neeche laao
+git pull --rebase origin $branch
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "Pull/rebase mein conflict aaya. Rebase wapas kar diya, kuch kharab nahi hua." -ForegroundColor Red
+    git rebase --abort 2>$null
+    exit 1
+}
+
+# 7) Push. 403 aaye to purana galat GitHub login (jaise UNMO-LMS) hata kar dobara try
 git push -u origin $branch
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "Push 403: purana GitHub login hata raha hoon. Browser khule to ARIBFIB account se sign in karo." -ForegroundColor Yellow
+    "protocol=https`nhost=github.com`n" | git credential reject
+    cmdkey /delete:git:https://github.com 2>$null | Out-Null
+    git push -u origin $branch
+}
 if ($LASTEXITCODE -eq 0) { Write-Host "Push ho gaya ($branch)." -ForegroundColor Green }
-else { Write-Host "Push fail ho gaya." -ForegroundColor Red; exit 1 }
+else { Write-Host "Push fail ho gaya. Check karo ke login ARIBFIB account se hai." -ForegroundColor Red; exit 1 }
