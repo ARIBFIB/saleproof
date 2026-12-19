@@ -48,3 +48,35 @@ export function setSession(s: Session, keep: boolean): void {
     /* ignore */
   }
 }
+
+export const SESSION_EVENT = "sp-admin-session-updated";
+
+// Pure: what the saved session should look like after the server told us who the user really is.
+// Returns null when nothing changed.
+export function mergeUser(s: Session, user: { name?: string; email?: string; role?: string }): Session | null {
+  const next: Session = {
+    ...s,
+    name: typeof user.name === "string" && user.name ? user.name : s.name,
+    email: typeof user.email === "string" && user.email ? user.email : s.email,
+    role: typeof user.role === "string" && user.role ? user.role : s.role,
+  };
+  return next.name === s.name && next.email === s.email && next.role === s.role ? null : next;
+}
+
+// Writes the server's view of the user (role, name, email) back into the saved session.
+// The expiry and the storage (this tab or 7 days) stay as they were.
+export function syncSessionUser(user: { name?: string; email?: string; role?: string }): boolean {
+  try {
+    const store = sessionStorage.getItem(SESSION_KEY) ? sessionStorage : localStorage.getItem(SESSION_KEY) ? localStorage : null;
+    const current = getSession();
+    if (!store || !current) return false;
+    const next = mergeUser(current, user);
+    if (!next) return false;
+    store.setItem(SESSION_KEY, JSON.stringify(next));
+    window.dispatchEvent(new Event(SESSION_EVENT));
+    return true;
+  } catch {
+    return false;
+  }
+}
+

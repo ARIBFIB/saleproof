@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getSession } from "@/lib/session";
+import { SESSION_EVENT, getSession } from "@/lib/session";
 
 export type AppRole = "Owner" | "Editor" | "Viewer";
 
@@ -57,7 +57,11 @@ export function canEdit(role: AppRole): boolean {
 export function useRole(): AppRole {
   const [role, setRole] = useState<AppRole>(() => normalizeRole(getSession()?.role));
   useEffect(() => {
-    setRole(normalizeRole(getSession()?.role));
+    const read = () => setRole(normalizeRole(getSession()?.role));
+    read();
+    // The server may correct the role after sign-in (see AuthGuard).
+    window.addEventListener(SESSION_EVENT, read);
+    return () => window.removeEventListener(SESSION_EVENT, read);
   }, []);
   return role;
 }

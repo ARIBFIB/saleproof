@@ -2,9 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { SESSION_KEY, getSession } from "@/lib/session";
+import { useQuery } from "@tanstack/react-query";
+import { SESSION_KEY, getSession, syncSessionUser } from "@/lib/session";
 import { api } from "@/lib/api";
 import { AUTH_MODE } from "@/lib/auth";
+import { keys } from "@/lib/queries";
 
 export default function AuthGuard({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -16,9 +18,20 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
       return;
     }
     setOk(true);
-    // Ask the server too. If it says the session is over, api() signs out.
-    if (AUTH_MODE === "api") api("/auth/me").catch(() => {});
   }, [router]);
+
+  // Ask the server who this is. If it says the session is over, api() signs out.
+  // The role it returns replaces whatever is saved in the browser, so editing storage by hand changes nothing.
+  const me = useQuery({
+    queryKey: keys.me,
+    queryFn: ({ signal }) => api<{ user: { name?: string; email?: string; role?: string } }>("/auth/me", { signal }),
+    enabled: ok && AUTH_MODE === "api",
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: true,
+  });
+  useEffect(() => {
+    if (me.data?.user) syncSessionUser(me.data.user);
+  }, [me.data]);
 
   useEffect(() => {
     // Signed out in another tab: leave this one too.
