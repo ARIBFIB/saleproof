@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import AntdProvider from "../components/AntdProvider";
+import QueryProvider from "../components/QueryProvider";
 
 export const metadata: Metadata = {
   title: "SaleProof Admin",
@@ -26,7 +27,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: NO_FLASH }} />
       </head>
       <body>
-        <AntdProvider>{children}</AntdProvider>
+        <QueryProvider>
+          <AntdProvider>{children}</AntdProvider>
+        </QueryProvider>
       </body>
     </html>
   );
