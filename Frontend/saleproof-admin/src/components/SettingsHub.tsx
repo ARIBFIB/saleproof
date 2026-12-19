@@ -3,6 +3,7 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import AdminUsers from "@/components/AdminUsers";
 import BackupRestore from "@/components/BackupRestore";
+import ChangePassword from "@/components/ChangePassword";
 import ExportSiteData from "@/components/ExportSiteData";
 import FeatureToggles from "@/components/FeatureToggles";
 import Integrations from "@/components/Integrations";
@@ -10,7 +11,7 @@ import PageAccess from "@/components/PageAccess";
 import SettingsModules from "@/components/SettingsModules";
 import { canOpen, useRole, type AppRole } from "@/lib/permissions";
 
-type TabId = "tools" | "features" | "team" | "integrations" | "backup";
+type TabId = "tools" | "features" | "team" | "integrations" | "backup" | "account";
 
 // "path" is the page this tab used to live on. It decides who may see the tab.
 const TABS: { id: TabId; label: string; desc: string; path: string }[] = [
@@ -18,6 +19,7 @@ const TABS: { id: TabId; label: string; desc: string; path: string }[] = [
   { id: "features", label: "Client features", desc: "Turn features on or off on the client site. Changes are saved as a draft until you publish.", path: "/feature-toggles" },
   { id: "team", label: "Team & access", desc: "Manage admin accounts, roles and which pages each role can open.", path: "/admin-users" },
   { id: "integrations", label: "Integrations", desc: "Payment, login, ads, messaging, storage and backend credentials.", path: "/integrations" },
+  { id: "account", label: "My account", desc: "Change your own password. Your other devices are signed out when you do.", path: "/settings" },
   { id: "backup", label: "Backup & Export", desc: "Send published data to the client site, or save everything from this admin to a file and bring it back from one.", path: "/backup" },
 ];
 
@@ -31,6 +33,7 @@ function panel(id: TabId, role: AppRole) {
     </>
   );
   if (id === "integrations") return <Integrations />;
+  if (id === "account") return <ChangePassword />;
   return (
     <>
       <ExportSiteData />

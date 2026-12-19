@@ -133,3 +133,27 @@ export async function requestReset(email: string): Promise<LoginResult> {
   }
   return { ok: true };
 }
+
+// Set a new password with the token from the reset email.  POST /auth/reset-password  { token, password }
+export async function resetPassword(token: string, password: string): Promise<LoginResult> {
+  if (AUTH_MODE !== "api") return { ok: false, error: "Password reset needs the backend (NEXT_PUBLIC_AUTH_MODE=api)." };
+  try {
+    await api<void>("/auth/reset-password", { method: "POST", body: JSON.stringify({ token, password }) });
+    return { ok: true };
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 400) return { ok: false, error: err.detail ?? "This reset link is not valid or has expired. Ask for a new one." };
+    return { ok: false, error: err instanceof ApiError ? err.message : "Something went wrong. Try again." };
+  }
+}
+
+// Signed-in user changes their own password.  POST /auth/change-password  { current, password }
+export async function changePassword(current: string, password: string): Promise<LoginResult> {
+  if (AUTH_MODE !== "api") return { ok: false, error: "Changing the password needs the backend (NEXT_PUBLIC_AUTH_MODE=api)." };
+  try {
+    await api<void>("/auth/change-password", { method: "POST", body: JSON.stringify({ current, password }) });
+    return { ok: true };
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 400) return { ok: false, error: err.detail ?? "The current password is wrong." };
+    return { ok: false, error: err instanceof ApiError ? err.message : "Something went wrong. Try again." };
+  }
+}

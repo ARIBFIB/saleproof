@@ -37,3 +37,24 @@ test("401 on login / reset is not a session expiry", () => {
   assert.equal(isAuthPath("/auth/reset-password"), true);
   assert.equal(isAuthPath("/auth/me"), false);
 });
+
+import { detailFrom } from "../src/lib/http.ts";
+import { checkNewPassword, strength } from "../src/lib/password.ts";
+
+test("detailFrom only passes short 400 messages through", () => {
+  assert.equal(detailFrom(400, '{"message":"Current password is wrong."}'), "Current password is wrong.");
+  assert.equal(detailFrom(400, '{"message":["a.","b."]}'), "a. b.");
+  assert.equal(detailFrom(500, '{"message":"stack trace"}'), undefined);
+  assert.equal(detailFrom(400, "<html>"), undefined);
+  assert.equal(detailFrom(400, JSON.stringify({ message: "x".repeat(300) })), undefined);
+});
+
+test("password policy matches the backend (10 to 200)", () => {
+  assert.notEqual(checkNewPassword("short", "short"), "");
+  assert.notEqual(checkNewPassword("longenough1", "different11"), "");
+  assert.notEqual(checkNewPassword("samepassword1", "samepassword1", "samepassword1"), "");
+  assert.notEqual(checkNewPassword("x".repeat(201), "x".repeat(201)), "");
+  assert.equal(checkNewPassword("longenough1", "longenough1"), "");
+  assert.equal(strength("short"), 0);
+  assert.equal(strength("Abcdefghij1!xyz"), 3);
+});

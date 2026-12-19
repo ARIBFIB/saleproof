@@ -2,10 +2,25 @@
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  // The server's own words for a 400, when it sent any. Forms may show it; generic screens should not.
+  detail?: string;
+  constructor(status: number, message: string, detail?: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.detail = detail;
+  }
+}
+
+// Nest sends { message: "..." } or { message: ["...", "..."] }. Only 400s carry text meant for people.
+export function detailFrom(status: number, text: string): string | undefined {
+  if (status !== 400 || !text) return undefined;
+  try {
+    const m = (JSON.parse(text) as { message?: unknown }).message;
+    const out = Array.isArray(m) ? m.filter((x) => typeof x === "string").join(" ") : m;
+    return typeof out === "string" && out.length > 0 && out.length <= 200 ? out : undefined;
+  } catch {
+    return undefined;
   }
 }
 

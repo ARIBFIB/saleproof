@@ -1,5 +1,5 @@
 import { clearSession, getSession } from "@/lib/session";
-import { ApiError, friendlyMessage, isAuthPath, joinSignals, parseBody } from "@/lib/http";
+import { ApiError, detailFrom, friendlyMessage, isAuthPath, joinSignals, parseBody } from "@/lib/http";
 
 export { ApiError, friendlyMessage };
 
@@ -34,7 +34,8 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     }
     if (!res.ok) {
       console.warn("API " + res.status + " " + path);
-      throw new ApiError(res.status, friendlyMessage(res.status));
+      const body = await res.text().catch(() => "");
+      throw new ApiError(res.status, friendlyMessage(res.status), detailFrom(res.status, body));
     }
     if (res.status === 204) return undefined as T;
     return parseBody<T>(await res.text());
