@@ -1,10 +1,10 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState } from "react";
 import Icon from "@/components/Icon";
 import ConfirmDialog from "@/components/ConfirmDialog";
-import BackgroundDesigner from "@/components/BackgroundDesigner";
-import BorderDesigner from "@/components/BorderDesigner";
+import Skeleton from "@/components/Skeleton";
 import DesignButton from "@/components/DesignButton";
 import { buttonCss } from "@/lib/buttonCss";
 import {
@@ -25,6 +25,12 @@ import {
   type ButtonConfig,
 } from "@/lib/buttons";
 import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
+
+
+// Only the designer that is open is downloaded; the other one stays out of the page's first load.
+const designerLoading = () => <Skeleton height={320} radius={12} />;
+const BackgroundDesigner = dynamic(() => import("@/components/BackgroundDesigner"), { ssr: false, loading: designerLoading });
+const BorderDesigner = dynamic(() => import("@/components/BorderDesigner"), { ssr: false, loading: designerLoading });
 
 type Mode = "light" | "dark";
 
