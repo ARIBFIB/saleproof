@@ -1,6 +1,8 @@
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
+import { registerPerformance } from "./http/performance.ts";
+import { createPublicCache } from "./http/cache.ts";
 import Fastify, { type FastifyError } from "fastify";
 import { adminRoutes } from "./admin/routes.ts";
 import { dataRoutes } from "./data/routes.ts";
@@ -32,7 +34,7 @@ import { historyRoutes } from "./history/routes.ts";
 import { backupRoutes } from "./backup/routes.ts";
 import { overviewRoutes } from "./overview/routes.ts";
 
-type Deps = { ping: () => Promise<boolean>; store?: AuthStore; admin?: AdminStore; shops?: ShopStore; site?: SiteStore; datasets?: DatasetStore; media?: MediaStore; downloads?: DownloadStore; files?: FileStorage; integrations?: IntegrationStore; secretsKey?: Buffer | null; history?: HistoryStore };
+type Deps = { ping: () => Promise<boolean>; store?: AuthStore; admin?: AdminStore; shops?: ShopStore; site?: SiteStore; datasets?: DatasetStore; media?: MediaStore; downloads?: DownloadStore; files?: FileStorage; integrations?: IntegrationStore; secretsKey?: Buffer | null; history?: HistoryStore; publicCacheSeconds?: number };
 
 export async function buildApp(config: Pick<Config, "corsOrigins" | "logLevel">, deps: Deps) {
   const app = Fastify({
@@ -40,6 +42,16 @@ export async function buildApp(config: Pick<Config, "corsOrigins" | "logLevel">,
     bodyLimit: 2 * 1024 * 1024,
     // Unknown fields are refused (400) instead of being silently dropped, so typos are noticed.
     ajv: { customOptions: { removeAdditional: false } },
+  });
+
+  // Smaller answers (gzip) and a 503 instead of hanging when the server is overloaded.
+  await registerPerformance(app);
+
+  // A few seconds of memory for what saleproof-client reads. Any successful change made through the API empties it at once.
+  const publicCache = createPublicCache({ seconds: deps.publicCacheSeconds ?? 0 });
+  app.addHook("onResponse", async (req, reply) => {
+    const changes = req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS";
+    if (changes && reply.statusCode < 400 && !req.url.startsWith("/auth/")) publicCache.clear();
   });
 
   await app.register(helmet);
@@ -75,7 +87,7 @@ export async function buildApp(config: Pick<Config, "corsOrigins" | "logLevel">,
     // Feature Toggles and Ads Manager use the same draft / live copies as Content and Theme.
     if (site) {
       await settingsRoutes(app, site, guards);
-      await publicRoutes(app, site);
+      await publicRoutes(app, site, publicCache);
       await backupRoutes(app, site, guards);
       if (deps.history) await historyRoutes(app, site, deps.history, guards);
     }
@@ -86,7 +98,7 @@ export async function buildApp(config: Pick<Config, "corsOrigins" | "logLevel">,
 
   // Read-only routes for saleproof-client (no sign-in): live shops, published data, live downloads.
 
-  await publicApiRoutes(app, { shops: deps.shops, datasets: deps.datasets, downloads: deps.downloads, files: deps.files, site: deps.site });
+  await publicApiRoutes(app, { shops: deps.shops, datasets: deps.datasets, downloads: deps.downloads, files: deps.files, site: deps.site, cache: publicCache });
 
 
 

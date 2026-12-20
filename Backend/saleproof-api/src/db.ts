@@ -1,5 +1,6 @@
 import { promises as dns } from "node:dns";
 import mongoose from "mongoose";
+import { intFrom } from "./envNumber.ts";
 import type { Config } from "./config.ts";
 
 mongoose.set("strictQuery", true);
@@ -19,7 +20,10 @@ async function useWorkingDns(uri: string): Promise<void> {
 
 export async function connectDb(config: Config): Promise<void> {
   await useWorkingDns(config.mongoUri);
-  await mongoose.connect(config.mongoUri, { dbName: config.mongoDb, serverSelectionTimeoutMS: 10000 });
+  // A small, steady pool: enough for many visitors at once and kind to the Atlas free plan connection limit.
+  const maxPoolSize = intFrom(process.env.MONGO_MAX_POOL, 20, 1, 200);
+  const minPoolSize = Math.min(intFrom(process.env.MONGO_MIN_POOL, 2, 0, 50), maxPoolSize);
+  await mongoose.connect(config.mongoUri, { dbName: config.mongoDb, serverSelectionTimeoutMS: 10000, maxPoolSize, minPoolSize });
 }
 
 export async function pingDb(): Promise<boolean> {

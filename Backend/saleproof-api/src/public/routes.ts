@@ -5,8 +5,9 @@ import type { FileStorage } from "../files/storage.ts";
 import { withDefaults } from "../site/features.ts";
 import type { SiteStore } from "../site/store.ts";
 import type { ShopStore } from "../shops/store.ts";
+import type { PublicCache } from "../http/cache.ts";
 
-export type PublicDeps = { shops?: ShopStore; datasets?: DatasetStore; downloads?: DownloadStore; files?: FileStorage; site?: SiteStore };
+export type PublicDeps = { shops?: ShopStore; datasets?: DatasetStore; downloads?: DownloadStore; files?: FileStorage; site?: SiteStore; cache?: PublicCache };
 
 const subParams = { type: "object", required: ["sub"], properties: { sub: { type: "string", pattern: "^[A-Za-z0-9-]{3,30}$" } } } as const;
 const idParams = { type: "object", required: ["id"], properties: { id: { type: "string", pattern: "^[a-f0-9]{24}$" } } } as const;
@@ -15,13 +16,16 @@ const CACHE = "public, max-age=30";
 // What saleproof-client reads. No sign-in, read only. Only LIVE shops and PUBLISHED data are ever shown.
 // A shop that is paused, pending or unknown looks the same (404), so nobody can list the shops that exist.
 export async function publicApiRoutes(app: FastifyInstance, deps: PublicDeps): Promise<void> {
-  const { shops, datasets, downloads, files, site } = deps;
+  const { shops, datasets, downloads, files, site, cache } = deps;
+  // Short memory cache (see http/cache.ts). Without one, every call goes straight to the database, as before.
+  const cached = <T>(key: string, load: () => Promise<T>, big = false): Promise<T> => (cache ? cache.get(key, load, big) : load());
 
   if (shops) {
-    const liveShop = async (sub: string) => {
-      const s = await shops.findShopBySub(sub.toLowerCase());
-      return s && s.status === "live" ? s : null;
-    };
+    const liveShop = (sub: string) =>
+      cached("shop:" + sub.toLowerCase(), async () => {
+        const s = await shops.findShopBySub(sub.toLowerCase());
+        return s && s.status === "live" ? s : null;
+      });
 
     // The shop itself. `id` is what /public/site?shop=<id> wants.
     app.get<{ Params: { sub: string } }>("/public/shops/:sub", { schema: { params: subParams } }, async (req, reply) => {
@@ -35,7 +39,8 @@ export async function publicApiRoutes(app: FastifyInstance, deps: PublicDeps): P
     if (datasets) {
       app.get<{ Params: { sub: string } }>("/public/shops/:sub/data", { schema: { params: subParams } }, async (req, reply) => {
         const s = await liveShop(req.params.sub);
-        const d = s?.datasetId ? await datasets.findDataset(s.datasetId) : null;
+        const dsId = s?.datasetId ?? null;
+        const d = dsId ? await cached("dataset:" + dsId, () => datasets.findDataset(dsId), true) : null;
         if (!s || !d || !d.published) return reply.status(404).send({ error: "No data for this shop." });
         reply.header("cache-control", CACHE);
         return { dataset: { name: d.name, layout: d.layout, map: d.map, records: d.records, publishedAt: d.publishedAt ? d.publishedAt.toISOString() : null, rows: d.rows } };
@@ -45,12 +50,12 @@ export async function publicApiRoutes(app: FastifyInstance, deps: PublicDeps): P
 
   if (downloads) {
     // The Downloads page can be switched off in Feature Toggles.
-    const pageOn = async () => (site ? withDefaults((await site.getDoc("features")).live).downloads : true);
+    const pageOn = async () => (site ? withDefaults((await cached("doc:features", () => site.getDoc("features"))).live).downloads : true);
 
     app.get("/public/downloads", async (_req, reply) => {
       reply.header("cache-control", CACHE);
       if (!(await pageOn())) return { items: [], count: 0 };
-      const items = (await downloads.listLive())
+      const items = (await cached("downloads:live", () => downloads.listLive()))
         .filter((d) => d.source === "link" || (d.fileName !== "" && files))
         .map((d) => ({
           id: d.id,
