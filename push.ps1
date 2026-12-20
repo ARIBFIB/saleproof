@@ -1,75 +1,68 @@
-param([string]$Message = "update saleproof code")
+# push-latest.ps1 - commit and push the latest code.
+# Run from the Code2 folder:   powershell -ExecutionPolicy Bypass -File .\push-latest.ps1
+#
+# Default: commits only the Page Access change (6 files), so your deleted change*.ps1 files,
+# push.ps1, pull.ps1 and change.ps1 are left alone.
+# To commit EVERYTHING that git status shows, run it with -All:
+#   powershell -ExecutionPolicy Bypass -File .\push-latest.ps1 -All
 
-Set-Location -LiteralPath $PSScriptRoot
-if (-not (Test-Path -LiteralPath ".git")) { Write-Host "Is folder mein .git nahi hai." -ForegroundColor Red; exit 1 }
+param(
+  [switch]$All,
+  [string]$Message = "admin: Page Access on the backend in api mode (GET/PUT /admin/permissions), no page flashes open while rules load"
+)
 
-# 1) .gitignore (sirf missing lines add hoti hain)
-$rules = @("node_modules/", ".next/", "out/", "dist/", "build/", "coverage/", "_backup/", "uploads/",
-           ".env*", "!.env.example", "*.log", "*.pem", "*.key", "*.tsbuildinfo",
-           "*-code.txt", "key-files.txt", "audit-report.txt",
-           "**/public/downloads/*", "!**/public/downloads/README.txt")
-$old = @()
-if (Test-Path -LiteralPath ".gitignore") { $old = @(Get-Content -LiteralPath ".gitignore") }
-$new = @($rules | Where-Object { $old -notcontains $_ })
-if ($new.Count -gt 0) { Set-Content -LiteralPath ".gitignore" -Value ($old + $new) -Encoding ascii }
+$ErrorActionPreference = "Continue"
 
-# 2) Andar wale .git check
-$nested = @(Get-ChildItem -Path "Backend", "Frontend" -Recurse -Force -Filter ".git" -ErrorAction SilentlyContinue |
-    Where-Object { $_.FullName -notmatch "node_modules" })
-if ($nested.Count -gt 0) {
-    Write-Host "Ruk gaya: in folders mein alag .git mojood hai:" -ForegroundColor Yellow
-    $nested | ForEach-Object { Write-Host "  $($_.FullName)" }
-    exit 1
+function Run-Git {
+  & git @args
+  if ($LASTEXITCODE -ne 0) { throw ("git " + ($args -join " ") + " failed (exit code " + $LASTEXITCODE + ")") }
 }
 
-# 3) Stage
-git add -A
-if ($LASTEXITCODE -ne 0) { Write-Host "git add fail ho gaya." -ForegroundColor Red; exit 1 }
+$top = (& git rev-parse --show-toplevel 2>$null)
+if (-not $top) { throw "This is not a git folder. Open PowerShell in Code2." }
+Set-Location $top
 
-# 4) Secret files ka check
-$bad = @(git ls-files | Where-Object { $_ -match '(^|/)(\.env[^/]*|[^/]*\.pem|[^/]*\.key|[^/]*serviceAccount[^/]*\.json)$' -and $_ -notmatch '\.env\.example$' })
-if ($bad.Count -gt 0) {
-    Write-Host "Ruk gaya: ye secret files push ho sakti hain:" -ForegroundColor Red
-    $bad | ForEach-Object { Write-Host "  $_" }
-    git reset -q
-    exit 1
+$branch = (& git rev-parse --abbrev-ref HEAD).Trim()
+Write-Host "Folder: $top"
+Write-Host "Branch: $branch"
+
+# Make sure nobody else pushed first.
+Run-Git fetch origin
+$behind = [int](& git rev-list --count "HEAD..origin/$branch")
+if ($behind -gt 0) { throw "origin/$branch has $behind newer commit(s). Run: git pull --rebase   then run this script again." }
+
+if ($All) {
+  Run-Git add -A
+} else {
+  $files = @(
+    "Frontend/saleproof-admin/src/components/AccessGate.tsx",
+    "Frontend/saleproof-admin/src/components/AuthGuard.tsx",
+    "Frontend/saleproof-admin/src/components/PageAccess.tsx",
+    "Frontend/saleproof-admin/src/lib/permissions.ts",
+    "Frontend/saleproof-admin/src/lib/access.ts",
+    "Frontend/saleproof-admin/tests/access.test.mjs"
+  )
+  foreach ($f in $files) {
+    if (-not (Test-Path $f)) { throw "Missing file: $f" }
+  }
+  Run-Git add -- @files
 }
 
-# 4b) Bari files (GitHub 100 MB se bari file reject karta hai)
-$big = @(git diff --cached --name-only |
-    Where-Object { Test-Path -LiteralPath $_ } |
-    ForEach-Object { Get-Item -LiteralPath $_ } |
-    Where-Object { $_.Length -gt 50MB })
-if ($big.Count -gt 0) {
-    Write-Host "Ruk gaya: ye files 50 MB se bari hain:" -ForegroundColor Red
-    $big | ForEach-Object { Write-Host ("  " + $_.FullName + " (" + [math]::Round($_.Length / 1MB) + " MB)") }
-    git reset -q
-    exit 1
-}
+$staged = (& git diff --cached --name-only)
+if (-not $staged) { Write-Host "Nothing to commit. Already up to date."; return }
 
-# 5) Commit
-git diff --cached --quiet
-if ($LASTEXITCODE -ne 0) {
-    git commit -m $Message
-    if ($LASTEXITCODE -ne 0) { Write-Host "Commit fail ho gaya." -ForegroundColor Red; exit 1 }
-}
-$branch = (git rev-parse --abbrev-ref HEAD).Trim()
+Write-Host ""
+Write-Host "Will commit these files:"
+$staged | ForEach-Object { Write-Host "  $_" }
+Write-Host ""
 
-# 6) Remote ke naye commits (jaise Claude ke antd changes) apne commits ke neeche laao
-git pull --rebase origin $branch
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "Pull/rebase mein conflict aaya. Rebase wapas kar diya, kuch kharab nahi hua." -ForegroundColor Red
-    git rebase --abort 2>$null
-    exit 1
-}
+Run-Git commit -m $Message
+Run-Git push origin $branch
 
-# 7) Push. 403 aaye to purana galat GitHub login (jaise UNMO-LMS) hata kar dobara try
-git push -u origin $branch
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "Push 403: purana GitHub login hata raha hoon. Browser khule to ARIBFIB account se sign in karo." -ForegroundColor Yellow
-    "protocol=https`nhost=github.com`n" | git credential reject
-    cmdkey /delete:git:https://github.com 2>$null | Out-Null
-    git push -u origin $branch
+Write-Host ""
+Write-Host "Pushed to origin/$branch."
+$left = (& git status --short)
+if ($left) {
+  Write-Host "Not included in this push (still on your computer):"
+  $left | ForEach-Object { Write-Host "  $_" }
 }
-if ($LASTEXITCODE -eq 0) { Write-Host "Push ho gaya ($branch)." -ForegroundColor Green }
-else { Write-Host "Push fail ho gaya. Check karo ke login ARIBFIB account se hai." -ForegroundColor Red; exit 1 }
