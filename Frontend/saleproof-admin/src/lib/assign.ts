@@ -61,6 +61,10 @@ export const PAGE_DEFS: Record<Layout, PageDef[]> = {
     { name: "Home", kind: "list" },
     { name: "Detail page", kind: "detail" },
   ],
+  custom: [
+    { name: "Items", kind: "list" },
+    { name: "Item page", kind: "detail" },
+  ],
   table: [{ name: "Data table", kind: "list" }],
 };
 

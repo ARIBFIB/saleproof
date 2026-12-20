@@ -1,6 +1,7 @@
 // Placeholder logic (saved in localStorage). Replace with api() calls (src/lib/api.ts) when the backend is ready.
 
-export type Layout = "cards" | "store" | "blog" | "jobs" | "contacts" | "property" | "menu" | "events" | "services" | "courses" | "gallery" | "table";
+export type Layout =
+  "cards" | "store" | "blog" | "jobs" | "contacts" | "property" | "menu" | "events" | "services" | "courses" | "gallery" | "custom" | "table";
 export type Row = Record<string, unknown>;
 export type FieldType = "text" | "number" | "boolean" | "url" | "image" | "email" | "phone" | "date" | "list" | "object";
 export type FieldInfo = { key: string; type: FieldType; sample: string; filled: number };
@@ -21,7 +22,21 @@ export const MAX_ROWS = 2000;
 
 type Slot = { key: string; label: string; hints: string[] };
 
-export const LAYOUT_ORDER: Layout[] = ["cards", "store", "blog", "jobs", "contacts", "property", "menu", "events", "services", "courses", "gallery", "table"];
+export const LAYOUT_ORDER: Layout[] = [
+  "cards",
+  "store",
+  "blog",
+  "jobs",
+  "contacts",
+  "property",
+  "menu",
+  "events",
+  "services",
+  "courses",
+  "gallery",
+  "custom",
+  "table",
+];
 
 export const LAYOUTS: Record<Layout, { label: string; desc: string; slots: Slot[] }> = {
   cards: {
@@ -141,6 +156,21 @@ export const LAYOUTS: Record<Layout, { label: string; desc: string; slots: Slot[
       { key: "image", label: "Image", hints: ["image", "img", "photo", "picture", "url", "src"] },
       { key: "title", label: "Caption", hints: ["title", "caption", "name", "label"] },
       { key: "category", label: "Category", hints: ["category", "album", "type", "tag"] },
+    ],
+  },
+  custom: {
+    label: "Custom design",
+    desc: "Your own design: pick the column for each place, and grid, list or table.",
+    slots: [
+      { key: "title", label: "Title", hints: ["title", "name", "label", "heading"] },
+      { key: "line1", label: "Line 1", hints: ["description", "desc", "subtitle", "summary", "category"] },
+      { key: "line2", label: "Line 2", hints: ["city", "location", "address", "area"] },
+      { key: "line3", label: "Line 3", hints: ["date", "email", "company", "author"] },
+      { key: "chip1", label: "Tag 1", hints: ["status", "type", "tag", "brand", "level"] },
+      { key: "chip2", label: "Tag 2", hints: ["stock", "rating", "size", "duration"] },
+      { key: "price", label: "Price", hints: ["price", "cost", "rate", "amount", "fee"] },
+      { key: "image", label: "Image", hints: ["image", "img", "photo", "thumbnail", "picture"] },
+      { key: "phone", label: "Phone (Call button)", hints: ["phone", "mobile", "number", "cell", "tel"] },
     ],
   },
   table: {
@@ -313,7 +343,7 @@ export function suggestLayout(fields: FieldInfo[]): Layout {
   let best: Layout = "table";
   let bestScore = 1;
   for (const l of LAYOUT_ORDER) {
-    if (l === "table") continue;
+    if (l === "table" || l === "custom") continue;
     const score = Object.values(autoMap(l, fields)).filter((v) => v !== "").length;
     if (score > bestScore) {
       best = l;

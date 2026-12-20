@@ -4,11 +4,17 @@ import { useEffect, useState } from "react";
 import DatasetPreview from "@/components/DatasetPreview";
 import { LAYOUTS, show, type FieldInfo, type Layout, type Row } from "@/lib/datasets";
 import { PAGE_DEFS, type PageDef } from "@/lib/assign";
+import type { DatasetOptions } from "@/lib/dataApi";
 
-type Props = { layout: Layout; map: Record<string, string>; rows: Row[]; fields: FieldInfo[] };
+type Props = { layout: Layout; map: Record<string, string>; rows: Row[]; fields: FieldInfo[]; options?: DatasetOptions };
 
 function Detail({ page, layout, map, row, fields }: { page: PageDef; layout: Layout; map: Record<string, string>; row: Row | undefined; fields: FieldInfo[] }) {
-  if (!row) return <p className="muted" style={{ margin: 0 }}>No records to show.</p>;
+  if (!row)
+    return (
+      <p className="muted" style={{ margin: 0 }}>
+        No records to show.
+      </p>
+    );
   const firstSlot = LAYOUTS[layout].slots[0];
   const titleKey = firstSlot ? map[firstSlot.key] : "";
   const title = titleKey ? show(row[titleKey]) : "Record";
@@ -38,7 +44,7 @@ function Detail({ page, layout, map, row, fields }: { page: PageDef; layout: Lay
   );
 }
 
-export default function SitePreview({ layout, map, rows, fields }: Props) {
+export default function SitePreview({ layout, map, rows, fields, options }: Props) {
   const pages = PAGE_DEFS[layout];
   const [idx, setIdx] = useState(0);
 
@@ -66,8 +72,16 @@ export default function SitePreview({ layout, map, rows, fields }: Props) {
       </div>
 
       <div className="dv-stage">
-        {page.kind === "list" ? <DatasetPreview layout={layout} map={map} rows={rows} fields={fields} /> : null}
-        {page.kind === "detail" ? <Detail page={page} layout={layout} map={map} row={rows[0]} fields={fields} /> : null}
+        {page.kind === "list" ? <DatasetPreview layout={layout} map={map} rows={rows} fields={fields} options={options} /> : null}
+        {page.kind === "detail" ? (
+          <Detail
+            page={layout === "custom" ? { ...page, button: options?.button || (map.phone ? "Call" : undefined) } : page}
+            layout={layout}
+            map={map}
+            row={rows[0]}
+            fields={fields}
+          />
+        ) : null}
         {page.kind === "form" ? (
           <div className="dv-form">
             {(page.fields ?? []).map((f) => (

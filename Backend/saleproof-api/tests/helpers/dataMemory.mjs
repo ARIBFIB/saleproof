@@ -39,6 +39,7 @@ export function memoryDatasets() {
           name: i.name,
           layout: i.layout,
           map: i.map,
+          options: i.options ?? null,
           fields: i.fields,
           records: i.rows.length,
           rows: i.rows,

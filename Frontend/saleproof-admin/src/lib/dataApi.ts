@@ -8,12 +8,28 @@ export const BODY_LIMIT_BYTES = 2 * 1024 * 1024 - 8 * 1024;
 export type DatasetStatus = "" | "draft" | "published";
 export type DatasetMap = Record<string, string>;
 
+// How a "custom" data set looks on the client site. The other formats have a fixed look.
+export type DatasetView = "grid" | "list" | "table";
+export type DatasetOptions = { view: DatasetView; button?: string };
+export const DEFAULT_OPTIONS: DatasetOptions = { view: "list" };
+
+// What is sent to the server: an unknown view becomes a list, a button text of only spaces is dropped, 30 letters at most.
+export function cleanOptions(o: DatasetOptions | null | undefined): DatasetOptions {
+  const view: DatasetView = o && (o.view === "grid" || o.view === "table") ? o.view : "list";
+  const button = (o?.button ?? "").trim().slice(0, 30);
+  return button ? { view, button } : { view };
+}
+
+export const sameOptions = (a: DatasetOptions | null | undefined, b: DatasetOptions | null | undefined): boolean =>
+  JSON.stringify(cleanOptions(a)) === JSON.stringify(cleanOptions(b));
+
 // One row of GET /datasets (no records inside).
 export type DatasetRow = {
   id: string;
   name: string;
   layout: string;
   map: DatasetMap;
+  options?: DatasetOptions | null;
   fields: number;
   records: number;
   created: string;
@@ -51,16 +67,21 @@ export function sameMap(a: DatasetMap, b: DatasetMap): boolean {
 }
 
 // POST /datasets
-export function createBody<R>(f: { name: string; layout: string; map: DatasetMap; rows: R[] }): { name: string; layout: string; map: DatasetMap; rows: R[] } {
-  return { name: f.name.trim(), layout: f.layout, map: cleanMap(f.map), rows: f.rows };
+export function createBody<R>(f: { name: string; layout: string; map: DatasetMap; rows: R[]; options?: DatasetOptions | null }): {
+  name: string;
+  layout: string;
+  map: DatasetMap;
+  rows: R[];
+  options?: DatasetOptions;
+} {
+  const body = { name: f.name.trim(), layout: f.layout, map: cleanMap(f.map), rows: f.rows };
+  return f.layout === "custom" ? { ...body, options: cleanOptions(f.options) } : body;
 }
 
 // PATCH /datasets/:id. Only what changed. A new format always travels with its field match (the server needs both).
-export function patchBody(
-  base: { name: string; layout: string; map: DatasetMap },
-  next: { name: string; layout: string; map: DatasetMap },
-): { name?: string; layout?: string; map?: DatasetMap } {
-  const out: { name?: string; layout?: string; map?: DatasetMap } = {};
+type Look = { name: string; layout: string; map: DatasetMap; options?: DatasetOptions | null };
+export function patchBody(base: Look, next: Look): { name?: string; layout?: string; map?: DatasetMap; options?: DatasetOptions } {
+  const out: { name?: string; layout?: string; map?: DatasetMap; options?: DatasetOptions } = {};
   if (next.name.trim() !== base.name) out.name = next.name.trim();
   if (next.layout !== base.layout) {
     out.layout = next.layout;
@@ -68,6 +89,8 @@ export function patchBody(
   } else if (!sameMap(next.map, base.map)) {
     out.map = cleanMap(next.map);
   }
+  // Options belong to the "custom" format: sent when the format is entered or its options changed.
+  if (next.layout === "custom" && (next.layout !== base.layout || !sameOptions(base.options, next.options))) out.options = cleanOptions(next.options);
   return out;
 }
 

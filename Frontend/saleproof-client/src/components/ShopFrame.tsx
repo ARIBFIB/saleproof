@@ -7,10 +7,10 @@ import { pickAd } from "@/lib/ads";
 import { getLang, tr } from "@/lib/i18n";
 import { feature } from "@/lib/settings";
 import type { Dataset, Shop } from "@/lib/types";
-import { CFG } from "@/lib/layouts";
+import { cfgFor } from "@/lib/layouts";
 
 export default async function ShopFrame({ shop, dataset, children }: { shop: Shop; dataset: Dataset | null; children: React.ReactNode }) {
-  const cfg = dataset ? CFG[dataset.layout] : null;
+  const cfg = dataset ? cfgFor(dataset.layout, dataset.options) : null;
   const site = await loadSite(shop.id);
   const lang = await getLang(site);
   const topAd = feature(site, "ad-top", true) ? pickAd(site, shop.id, "top") : null;

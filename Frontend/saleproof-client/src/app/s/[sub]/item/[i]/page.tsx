@@ -6,7 +6,7 @@ import AddToCart from "@/components/AddToCart";
 import { findShop, loadSite } from "@/lib/data";
 import { pickAd } from "@/lib/ads";
 import { feature } from "@/lib/settings";
-import { CFG } from "@/lib/layouts";
+import { cfgFor } from "@/lib/layouts";
 import { indexOfRow, rowIds } from "@/lib/rowid";
 import { isImage, slot, text } from "@/lib/format";
 
@@ -28,7 +28,7 @@ export default async function ItemPage({ params }: { params: Promise<{ sub: stri
   const row = idx >= 0 ? dataset.rows[idx] : undefined;
   if (!row) notFound();
 
-  const cfg = CFG[dataset.layout];
+  const cfg = cfgFor(dataset.layout, dataset.options);
   const title = cfg.title ? slot(row, dataset.map, cfg.title) || "Untitled" : "Record " + (idx + 1);
   const img = cfg.image && dataset.map[cfg.image] ? slot(row, dataset.map, cfg.image, 400) : "";
   const phone = cfg.call ? slot(row, dataset.map, cfg.call) : "";

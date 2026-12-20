@@ -11,11 +11,25 @@ export const LAYOUT_SLOTS: Record<string, string[]> = {
   services: ["name", "category", "phone", "city", "rating"],
   courses: ["title", "instructor", "duration", "price", "level", "image"],
   gallery: ["image", "title", "category"],
+  // Free format: the admin picks which column goes where (see DatasetOptions for how it is laid out).
+  custom: ["title", "line1", "line2", "line3", "chip1", "chip2", "price", "image", "phone"],
   table: [],
 };
 export const LAYOUT_IDS = Object.keys(LAYOUT_SLOTS);
 
 export const MAX_ROWS = 2000;
+
+// How a "custom" data set is shown on the client site. The other formats have a fixed look and no options.
+export const VIEWS = ["grid", "list", "table"] as const;
+export type DatasetOptions = { view: (typeof VIEWS)[number]; button?: string };
+export const DEFAULT_OPTIONS: DatasetOptions = { view: "list" };
+
+// Returns an error message, or "" when fine.
+export function checkOptions(layout: string, options: DatasetOptions | null | undefined): string {
+  if (!options) return "";
+  if (layout !== "custom") return 'Display options belong to the "custom" format only.';
+  return "";
+}
 
 export type Row = Record<string, unknown>;
 

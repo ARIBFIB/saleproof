@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import type { Row } from "./layouts.ts";
+import type { DatasetOptions, Row } from "./layouts.ts";
 import type { DatasetFull, DatasetRecord, DatasetStats, DatasetStore } from "./store.ts";
 
 const datasetSchema = new mongoose.Schema(
@@ -7,6 +7,7 @@ const datasetSchema = new mongoose.Schema(
     name: { type: String, required: true, trim: true, minlength: 2, maxlength: 80 },
     layout: { type: String, required: true },
     map: { type: mongoose.Schema.Types.Mixed, default: {} },
+    options: { type: mongoose.Schema.Types.Mixed, default: null },
     fields: { type: Number, default: 0 },
     rowCount: { type: Number, default: 0 },
     // Records are kept as one JSON text. Column names from CSV or Excel files may contain dots or start
@@ -35,6 +36,7 @@ type Doc = {
   name: string;
   layout: string;
   map?: Record<string, string> | null;
+  options?: DatasetOptions | null;
   fields?: number | null;
   rowCount?: number | null;
   rowsJson?: string;
@@ -49,6 +51,7 @@ function toRecord(d: Doc): DatasetRecord {
     name: d.name,
     layout: d.layout,
     map: d.map ?? {},
+    options: d.options ?? null,
     fields: d.fields ?? 0,
     records: d.rowCount ?? 0,
     published: d.published ?? false,
@@ -107,6 +110,7 @@ export const mongoDatasetStore: DatasetStore = {
       name: input.name,
       layout: input.layout,
       map: input.map,
+      options: input.options,
       fields: input.fields,
       rowCount: input.rows.length,
       rowsJson: JSON.stringify(input.rows),

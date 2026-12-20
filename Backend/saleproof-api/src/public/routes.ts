@@ -43,7 +43,17 @@ export async function publicApiRoutes(app: FastifyInstance, deps: PublicDeps): P
         const d = dsId ? await cached("dataset:" + dsId, () => datasets.findDataset(dsId), true) : null;
         if (!s || !d || !d.published) return reply.status(404).send({ error: "No data for this shop." });
         reply.header("cache-control", CACHE);
-        return { dataset: { name: d.name, layout: d.layout, map: d.map, records: d.records, publishedAt: d.publishedAt ? d.publishedAt.toISOString() : null, rows: d.rows } };
+        return {
+          dataset: {
+            name: d.name,
+            layout: d.layout,
+            map: d.map,
+            options: d.options,
+            records: d.records,
+            publishedAt: d.publishedAt ? d.publishedAt.toISOString() : null,
+            rows: d.rows,
+          },
+        };
       });
     }
   }

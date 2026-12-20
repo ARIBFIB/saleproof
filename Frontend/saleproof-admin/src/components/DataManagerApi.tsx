@@ -27,6 +27,7 @@ import {
 import {
   DATASETS_PAGE_SIZE,
   DATASETS_PATH,
+  DEFAULT_OPTIONS,
   createBody,
   dataKeys,
   datasetPath,
@@ -34,6 +35,7 @@ import {
   patchBody,
   statusLabel,
   tooBig,
+  type DatasetOptions,
   type DatasetRow,
   type DatasetStatus,
 } from "@/lib/dataApi";
@@ -69,7 +71,7 @@ type Work = {
   rows: Row[];
   fields: FieldInfo[];
   suggested: Layout;
-  base: { name: string; layout: string; map: Record<string, string> } | null;
+  base: { name: string; layout: string; map: Record<string, string>; options: DatasetOptions | null } | null;
 };
 
 export default function DataManagerApi() {
@@ -81,6 +83,7 @@ export default function DataManagerApi() {
   const [work, setWork] = useState<Work | null>(null);
   const [layout, setLayout] = useState<Layout>("table");
   const [map, setMap] = useState<Record<string, string>>({});
+  const [options, setOptions] = useState<DatasetOptions>(DEFAULT_OPTIONS);
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
@@ -104,6 +107,7 @@ export default function DataManagerApi() {
     setWork({ mode: "new", id: "", readOnly: false, note, rows: data, fields, suggested, base: null });
     setLayout(suggested);
     setMap(autoMap(suggested, fields));
+    setOptions(DEFAULT_OPTIONS);
     setName(fileName.replace(/\.(json|csv|tsv|txt|xlsx)$/i, ""));
     setError("");
     setMsg("");
@@ -186,10 +190,11 @@ export default function DataManagerApi() {
         rows: full.rows,
         fields,
         suggested: full.layout as Layout,
-        base: { name: full.name, layout: full.layout, map: full.map },
+        base: { name: full.name, layout: full.layout, map: full.map, options: full.options ?? null },
       });
       setLayout(full.layout as Layout);
       setMap(full.map);
+      setOptions(full.options ?? DEFAULT_OPTIONS);
       setName(full.name);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (e) {
@@ -207,7 +212,7 @@ export default function DataManagerApi() {
     setError("");
     try {
       if (work.mode === "new") {
-        const body = createBody({ name, layout, map, rows: work.rows });
+        const body = createBody({ name, layout, map, rows: work.rows, options });
         if (tooBig(body)) {
           setError("This data is too big to save. Split it into smaller files.");
           setBusy(false);
@@ -216,7 +221,7 @@ export default function DataManagerApi() {
         await api(DATASETS_PATH, { method: "POST", body: JSON.stringify(body) });
         setMsg('"' + name.trim() + '" saved as a Draft (' + LAYOUTS[layout].label + "). Publish it in Publish Center.");
       } else if (work.base) {
-        const body = patchBody(work.base, { name, layout, map });
+        const body = patchBody(work.base, { name, layout, map, options });
         if (Object.keys(body).length === 0) {
           setMsg("No changes to save.");
         } else {
@@ -407,12 +412,51 @@ export default function DataManagerApi() {
               )}
             </div>
 
+            {layout === "custom" ? (
+              <div className="card">
+                <div className="card-head">
+                  <h3>How it looks</h3>
+                  <span className="muted">Custom design: the columns you picked above are shown like this</span>
+                </div>
+                <div className="map-grid">
+                  <div className="field">
+                    <label htmlFor="opt-view">List style</label>
+                    <select
+                      id="opt-view"
+                      className="select-input"
+                      value={options.view}
+                      disabled={locked}
+                      onChange={(ev) => setOptions((o) => ({ ...o, view: ev.target.value as DatasetOptions["view"] }))}
+                    >
+                      <option value="list">List (one row per record)</option>
+                      <option value="grid">Grid of cards</option>
+                      <option value="table">Table (first 6 fields)</option>
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="opt-button">Button text (optional)</label>
+                    <input
+                      id="opt-button"
+                      value={options.button ?? ""}
+                      maxLength={30}
+                      disabled={locked}
+                      placeholder="Call now"
+                      onChange={(ev) => setOptions((o) => ({ ...o, button: ev.target.value }))}
+                    />
+                  </div>
+                </div>
+                <p className="muted" style={{ marginBottom: 0 }}>
+                  The button shows on the record page when a Phone column is picked.
+                </p>
+              </div>
+            ) : null}
+
             <div className="card">
               <div className="card-head">
                 <h3>Live preview</h3>
                 <span className="muted">Click the tabs to see every page of the client site</span>
               </div>
-              <SitePreview layout={layout} map={map} rows={work.rows} fields={work.fields} />
+              <SitePreview layout={layout} map={map} rows={work.rows} fields={work.fields} options={options} />
             </div>
 
             <div className="card">

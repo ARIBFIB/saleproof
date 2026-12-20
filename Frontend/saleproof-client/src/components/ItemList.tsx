@@ -3,14 +3,28 @@
 import Link from "next/link";
 import { useDeferredValue, useMemo, useState } from "react";
 import AdBox from "@/components/AdBox";
-import { CFG } from "@/lib/layouts";
+import { cfgFor } from "@/lib/layouts";
 import { isImage, money, slot, text } from "@/lib/format";
-import type { Ad, Layout, Row } from "@/lib/types";
+import type { Ad, DatasetOptions, Layout, Row } from "@/lib/types";
 
-type Props = { sub: string; ids: string[]; layout: Layout; map: Record<string, string>; rows: Row[]; inlineAd?: Ad | null; showSearch?: boolean };
+type Props = {
+  sub: string;
+  ids: string[];
+  layout: Layout;
+  map: Record<string, string>;
+  rows: Row[];
+  options?: DatasetOptions;
+  inlineAd?: Ad | null;
+  showSearch?: boolean;
+};
 
 function Pic({ src }: { src: string }) {
-  if (!isImage(src)) return <div className="pic" aria-hidden="true">&#9635;</div>;
+  if (!isImage(src))
+    return (
+      <div className="pic" aria-hidden="true">
+        &#9635;
+      </div>
+    );
   // eslint-disable-next-line @next/next/no-img-element
   return <img src={src} alt="" className="pic" />;
 }
@@ -18,8 +32,8 @@ function Pic({ src }: { src: string }) {
 // How many records are drawn at first, and how many more each "Show more" press adds.
 const PAGE_SIZE = 24;
 
-export default function ItemList({ sub, ids, layout, map, rows, inlineAd, showSearch = true }: Props) {
-  const cfg = CFG[layout];
+export default function ItemList({ sub, ids, layout, map, rows, options, inlineAd, showSearch = true }: Props) {
+  const cfg = cfgFor(layout, options);
   const [q, setQ] = useState("");
   const [limit, setLimit] = useState(PAGE_SIZE);
   // The list follows the typing a moment later, so the search box itself never lags.
@@ -48,8 +62,21 @@ export default function ItemList({ sub, ids, layout, map, rows, inlineAd, showSe
   return (
     <>
       <div className="toolbar">
-        {showSearch ? <input type="search" placeholder="Search..." value={q} onChange={(ev) => { setQ(ev.target.value); setLimit(PAGE_SIZE); }} aria-label="Search" /> : null}
-        <span className="muted">{items.length} of {rows.length}</span>
+        {showSearch ? (
+          <input
+            type="search"
+            placeholder="Search..."
+            value={q}
+            onChange={(ev) => {
+              setQ(ev.target.value);
+              setLimit(PAGE_SIZE);
+            }}
+            aria-label="Search"
+          />
+        ) : null}
+        <span className="muted">
+          {items.length} of {rows.length}
+        </span>
       </div>
 
       {items.length === 0 ? <div className="empty">Nothing matches your search.</div> : null}
@@ -58,7 +85,11 @@ export default function ItemList({ sub, ids, layout, map, rows, inlineAd, showSe
         <div className="table-wrap">
           <table>
             <thead>
-              <tr>{cols.map((c) => <th key={c}>{c}</th>)}</tr>
+              <tr>
+                {cols.map((c) => (
+                  <th key={c}>{c}</th>
+                ))}
+              </tr>
             </thead>
             <tbody>
               {shown.map(({ row, i }) => (
@@ -86,14 +117,26 @@ export default function ItemList({ sub, ids, layout, map, rows, inlineAd, showSe
               })
               .filter(Boolean);
             const img = cfg.image && map[cfg.image] ? slot(row, map, cfg.image, 400) : "";
-            const showPic = cfg.image ? (cfg.view === "grid" || img !== "") : false;
+            const showPic = cfg.image ? cfg.view === "grid" || img !== "" : false;
             const inner = (
               <>
                 {showPic ? <Pic src={img} /> : null}
                 <div className={cfg.view === "list" ? "body" : undefined}>
                   <strong>{title}</strong>
-                  {lines.map((l, k) => <div key={k} className="muted">{l}</div>)}
-                  {chips.length > 0 ? <div className="chips">{chips.map((c, k) => <span key={k} className="chip">{c}</span>)}</div> : null}
+                  {lines.map((l, k) => (
+                    <div key={k} className="muted">
+                      {l}
+                    </div>
+                  ))}
+                  {chips.length > 0 ? (
+                    <div className="chips">
+                      {chips.map((c, k) => (
+                        <span key={k} className="chip">
+                          {c}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
                 {price ? <span className="price">{price}</span> : null}
               </>

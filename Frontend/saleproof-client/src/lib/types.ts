@@ -1,18 +1,9 @@
 export type Layout =
-  | "cards"
-  | "store"
-  | "blog"
-  | "jobs"
-  | "contacts"
-  | "property"
-  | "menu"
-  | "events"
-  | "services"
-  | "courses"
-  | "gallery"
-  | "table";
+  "cards" | "store" | "blog" | "jobs" | "contacts" | "property" | "menu" | "events" | "services" | "courses" | "gallery" | "custom" | "table";
 
 export type Row = Record<string, unknown>;
+// How a "custom" data set is laid out. The other formats have a fixed look.
+export type DatasetOptions = { view: "grid" | "list" | "table"; button?: string };
 export type ShopStatus = "live" | "pending" | "paused";
 export type Shop = { id: string; name: string; city: string; sub: string; status: ShopStatus };
 export type Dataset = {
@@ -20,6 +11,8 @@ export type Dataset = {
   name: string;
   layout: Layout;
   map: Record<string, string>;
+  // Only the "custom" format has options.
+  options?: DatasetOptions;
   rows: Row[];
   published: boolean;
 };

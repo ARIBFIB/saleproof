@@ -5,7 +5,7 @@ import ItemList from "@/components/ItemList";
 import { findShop, loadSite } from "@/lib/data";
 import { pickAd } from "@/lib/ads";
 import { feature } from "@/lib/settings";
-import { CFG } from "@/lib/layouts";
+import { cfgFor } from "@/lib/layouts";
 import { rowIds } from "@/lib/rowid";
 
 export const dynamic = "force-dynamic";
@@ -44,12 +44,13 @@ export default async function ShopPage({ params }: { params: Promise<{ sub: stri
   const inlineAd = feature(site, "ad-list", true) ? pickAd(site, shop.id, "inline") : null;
   return (
     <ShopFrame shop={shop} dataset={dataset}>
-      <h1>{CFG[dataset.layout].nav}</h1>
+      <h1>{cfgFor(dataset.layout, dataset.options).nav}</h1>
       <p className="muted">{dataset.name}</p>
       <ItemList
         sub={shop.sub}
         ids={rowIds(dataset.rows)}
         layout={dataset.layout}
+        options={dataset.options}
         map={dataset.map}
         rows={dataset.rows}
         inlineAd={inlineAd}

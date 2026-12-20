@@ -270,7 +270,7 @@ export default function DataManager() {
                 <span className="muted">Suggested: {LAYOUTS[draft.suggested].label}</span>
               </div>
               <div className="layout-grid">
-                {LAYOUT_ORDER.map((l) => (
+                {LAYOUT_ORDER.filter((l) => l !== "custom").map((l) => (
                   <button key={l} type="button" className={"layout-opt" + (layout === l ? " active" : "")} onClick={() => chooseLayout(l)}>
                     <strong>{LAYOUTS[l].label}</strong>
                     <span className="muted">{LAYOUTS[l].desc}</span>

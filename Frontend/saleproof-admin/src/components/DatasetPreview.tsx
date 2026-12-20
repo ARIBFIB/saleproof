@@ -1,7 +1,8 @@
 import Icon from "@/components/Icon";
 import { show, type FieldInfo, type Layout, type Row } from "@/lib/datasets";
+import type { DatasetOptions } from "@/lib/dataApi";
 
-type Props = { layout: Layout; map: Record<string, string>; rows: Row[]; fields: FieldInfo[] };
+type Props = { layout: Layout; map: Record<string, string>; rows: Row[]; fields: FieldInfo[]; options?: DatasetOptions };
 
 function pick(row: Row, map: Record<string, string>, slot: string): string {
   const k = map[slot];
@@ -26,23 +27,82 @@ function money(p: string): string {
   return "Rs " + Number(p).toLocaleString("en-US");
 }
 
-export default function DatasetPreview({ layout, map, rows, fields }: Props) {
+export default function DatasetPreview({ layout, map, rows, fields, options }: Props) {
   const list = rows.slice(0, 6);
+  // A custom data set set to "table" is drawn like the table format.
+  const asTable = layout === "table" || (layout === "custom" && options?.view === "table");
 
-  if (layout === "table") {
+  if (asTable) {
     const cols = fields.slice(0, 6).map((f) => f.key);
     return (
       <div className="table-wrap">
         <table className="table">
           <thead>
-            <tr>{cols.map((c) => <th key={c}>{c}</th>)}</tr>
+            <tr>
+              {cols.map((c) => (
+                <th key={c}>{c}</th>
+              ))}
+            </tr>
           </thead>
           <tbody>
             {list.map((r, i) => (
-              <tr key={i}>{cols.map((c) => <td key={c}>{show(r[c], 60)}</td>)}</tr>
+              <tr key={i}>
+                {cols.map((c) => (
+                  <td key={c}>{show(r[c], 60)}</td>
+                ))}
+              </tr>
             ))}
           </tbody>
         </table>
+      </div>
+    );
+  }
+
+  if (layout === "custom") {
+    const grid = options?.view === "grid";
+    return (
+      <div className={grid ? "dv-grid" : "dv-list"}>
+        {list.map((r, i) => {
+          const lines = ["line1", "line2", "line3"].map((s) => pick(r, map, s)).filter(Boolean);
+          const chips = ["chip1", "chip2"].map((s) => pick(r, map, s)).filter(Boolean);
+          const price = pick(r, map, "price");
+          const head = (
+            <>
+              <strong>{pick(r, map, "title") || "Untitled"}</strong>
+              {lines.map((l, k) => (
+                <span key={k} className="muted">
+                  {l}
+                </span>
+              ))}
+              {chips.length > 0 ? (
+                <div className="dv-chips">
+                  {chips.map((c, k) => (
+                    <span key={k} className="badge badge-review">
+                      {c}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </>
+          );
+          return grid ? (
+            <div key={i} className="dv-card">
+              {map.image ? <Pic src={pick(r, map, "image")} /> : null}
+              {head}
+              {price ? <span className="dv-price">{money(price)}</span> : null}
+            </div>
+          ) : (
+            <div key={i} className="dv-job">
+              {map.image ? (
+                <div className="dv-thumb">
+                  <Pic src={pick(r, map, "image")} />
+                </div>
+              ) : null}
+              <div className="dv-body">{head}</div>
+              {price ? <span className="dv-price">{money(price)}</span> : null}
+            </div>
+          );
+        })}
       </div>
     );
   }
@@ -140,13 +200,15 @@ export default function DatasetPreview({ layout, map, rows, fields }: Props) {
       <div className="dv-list">
         {list.map((r, i) => (
           <div key={i} className="dv-job">
-            {map.image ? <div className="dv-thumb"><Pic src={pick(r, map, "image")} /></div> : null}
+            {map.image ? (
+              <div className="dv-thumb">
+                <Pic src={pick(r, map, "image")} />
+              </div>
+            ) : null}
             <div className="dv-body">
               <strong>{pick(r, map, "name") || "Untitled"}</strong>
               <span className="muted">{pick(r, map, "description")}</span>
-              <div className="dv-chips">
-                {pick(r, map, "category") ? <span className="badge badge-review">{pick(r, map, "category")}</span> : null}
-              </div>
+              <div className="dv-chips">{pick(r, map, "category") ? <span className="badge badge-review">{pick(r, map, "category")}</span> : null}</div>
             </div>
             <span className="dv-price">{money(pick(r, map, "price"))}</span>
             <span className="btn btn-primary">Add</span>

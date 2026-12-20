@@ -1,4 +1,4 @@
-import type { Ad, AdSlot, Dataset, Layout, Row, Settings, Shop, ThemeCfg } from "@/lib/types";
+import type { Ad, AdSlot, Dataset, DatasetOptions, Layout, Row, Settings, Shop, ThemeCfg } from "@/lib/types";
 
 // Reads one shop and its published data from the SaleProof API (GET /public/shops/:sub and /public/shops/:sub/data).
 // The API only answers for LIVE shops and PUBLISHED data, so whatever it returns is safe to show.
@@ -10,7 +10,21 @@ export type PublicShop = { shop: Shop; dataset: Dataset | null };
 export type PublicResult = { state: "found"; found: PublicShop } | { state: "missing" } | { state: "down" };
 type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 
-const LAYOUTS: readonly string[] = ["cards", "store", "blog", "jobs", "contacts", "property", "menu", "events", "services", "courses", "gallery", "table"];
+const LAYOUTS: readonly string[] = [
+  "cards",
+  "store",
+  "blog",
+  "jobs",
+  "contacts",
+  "property",
+  "menu",
+  "events",
+  "services",
+  "courses",
+  "gallery",
+  "custom",
+  "table",
+];
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -21,13 +35,30 @@ export function toShop(body: unknown): Shop | null {
   return { id: str(s.id), name: str(s.name), city: str(s.city), sub: str(s.sub), status: "live" };
 }
 
+// Display options of a "custom" data set. A missing or broken value gives the default (a plain list).
+export function toOptions(v: unknown): DatasetOptions {
+  const o = isObj(v) ? v : {};
+  const view = o.view === "grid" || o.view === "list" || o.view === "table" ? o.view : "list";
+  const button = typeof o.button === "string" ? o.button.trim().slice(0, 30) : "";
+  return button ? { view, button } : { view };
+}
+
 export function toDataset(body: unknown, shopId: string): Dataset | null {
   const d = isObj(body) && isObj(body.dataset) ? body.dataset : null;
   // An unknown layout would break the page, so such a data set is treated as "not ready".
   if (!d || typeof d.layout !== "string" || !LAYOUTS.includes(d.layout) || !Array.isArray(d.rows)) return null;
   const map: Record<string, string> = {};
   if (isObj(d.map)) for (const [k, v] of Object.entries(d.map)) if (typeof v === "string") map[k] = v;
-  return { id: "api-" + shopId, name: str(d.name), layout: d.layout as Layout, map, rows: d.rows.filter(isObj) as Row[], published: true };
+  const options = d.layout === "custom" ? toOptions(d.options) : undefined;
+  return {
+    id: "api-" + shopId,
+    name: str(d.name),
+    layout: d.layout as Layout,
+    map,
+    ...(options ? { options } : {}),
+    rows: d.rows.filter(isObj) as Row[],
+    published: true,
+  };
 }
 
 export async function fetchPublicShop(base: string, sub: string, doFetch: Fetcher = fetch, timeoutMs = 4000): Promise<PublicResult> {
