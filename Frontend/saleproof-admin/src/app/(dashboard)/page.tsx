@@ -1,6 +1,7 @@
 import Link from "next/link";
 import Icon from "@/components/Icon";
 import OverviewBoard from "@/components/OverviewBoard";
+import OverviewBoardApi from "@/components/OverviewBoardApi";
 import PageHeader from "@/components/PageHeader";
 
 export default function OverviewPage() {
@@ -20,7 +21,7 @@ export default function OverviewPage() {
         </Link>
       </div>
 
-      <OverviewBoard />
+      {process.env.NEXT_PUBLIC_AUTH_MODE === "api" ? <OverviewBoardApi /> : <OverviewBoard />}
     </>
   );
 }
