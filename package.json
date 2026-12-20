@@ -12,17 +12,23 @@
     "test": "npm --prefix Backend/saleproof-api test && npm --prefix Frontend/saleproof-admin test && npm --prefix Frontend/saleproof-client test",
     "check": "npm run lint && npm run typecheck && npm test",
     "deps:check": "ncu --deep",
-    "prepare": "husky"
+    "prepare": "husky",
+    "deps:sync": "syncpack lint",
+    "deps:sync:fix": "syncpack fix",
+    "deps:graph": "depcruise --config .dependency-cruiser.cjs --ts-config Backend/saleproof-api/tsconfig.json Backend/saleproof-api/src && depcruise --config .dependency-cruiser.cjs --ts-config Frontend/saleproof-admin/tsconfig.json Frontend/saleproof-admin/src && depcruise --config .dependency-cruiser.cjs --ts-config Frontend/saleproof-client/tsconfig.json Frontend/saleproof-client/src",
+    "test:coverage": "npm --prefix Backend/saleproof-api test -- --experimental-test-coverage --test-reporter=spec"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.3.0",
     "@eslint/js": "^10.0.1",
+    "dependency-cruiser": "^18.9.1",
     "eslint": "^10.17.0",
     "husky": "^9.1.7",
     "lint-staged": "^17.7.1",
     "npm-check-updates": "^23.1.1",
     "prettier": "^3.10.3",
+    "syncpack": "^15.6.0",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.76.0"
   }

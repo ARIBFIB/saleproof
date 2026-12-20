@@ -1,0 +1,11 @@
+{
+  "source": ["package.json", "Backend/*/package.json", "Frontend/*/package.json"],
+  "versionGroups": [
+    {
+      "label": "Root tools use their own TypeScript and Node types (typescript-eslint is not ready for TypeScript 7 yet)",
+      "packages": ["saleproof-tools"],
+      "dependencies": ["typescript", "@types/node"],
+      "isIgnored": true
+    }
+  ]
+}
