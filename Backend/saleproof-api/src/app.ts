@@ -59,7 +59,7 @@ type Deps = {
 // An id sent in by a caller (a proxy, the admin) is kept only when it is plain and short. Anything else is replaced.
 const REQUEST_ID = /^[A-Za-z0-9._-]{8,64}$/;
 
-export async function buildApp(config: Pick<Config, "corsOrigins" | "logLevel"> & Partial<Pick<Config, "trustProxy">>, deps: Deps) {
+export async function buildApp(config: Pick<Config, "corsOrigins" | "logLevel"> & Partial<Pick<Config, "trustProxy" | "production">>, deps: Deps) {
   const app = Fastify({
     logger: { level: config.logLevel, redact: ["req.headers.authorization", "req.headers.cookie"] },
     bodyLimit: 2 * 1024 * 1024,
@@ -91,7 +91,13 @@ export async function buildApp(config: Pick<Config, "corsOrigins" | "logLevel"> 
   });
 
   await app.register(helmet);
-  await app.register(cors, { origin: config.corsOrigins, methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], exposedHeaders: ["x-request-id"] });
+  // credentials: the admin may send its sign-in cookie. Only the listed origins are allowed (never *).
+  await app.register(cors, {
+    origin: config.corsOrigins,
+    credentials: true,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
+    exposedHeaders: ["x-request-id"],
+  });
   await app.register(rateLimit, { max: intFrom(process.env.RATE_LIMIT_MAX, 200, 1, 100_000_000), timeWindow: "1 minute" });
 
   // One place for all errors. Details of server errors go to the log, not to the visitor.
@@ -107,7 +113,7 @@ export async function buildApp(config: Pick<Config, "corsOrigins" | "logLevel"> 
 
   if (deps.store) {
     const guards = registerGuards(app, deps.store);
-    await authRoutes(app, deps.store, guards);
+    await authRoutes(app, deps.store, guards, { secure: config.production === true });
     if (deps.admin) await adminRoutes(app, deps.store, deps.admin, guards);
     if (deps.shops) await shopRoutes(app, deps.shops, guards, deps.datasets);
     if (deps.shops && deps.datasets) await dataRoutes(app, deps.datasets, deps.shops, guards);

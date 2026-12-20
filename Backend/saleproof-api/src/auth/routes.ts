@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import type { Guards } from "../http/guard.ts";
 import { hashPassword, verifyPassword } from "./password.ts";
-import { bearer, currentUser, sha } from "./session.ts";
+import { bearer, clearedCookie, cookieValue, currentUser, SESSION_COOKIE, sessionCookie, sessionToken, sha } from "./session.ts";
 import type { AuthStore, UserRecord } from "./store.ts";
 
 export { currentUser };
@@ -13,7 +13,8 @@ const TAB_MS = 12 * 60 * 60 * 1000;
 const publicUser = (u: UserRecord) => ({ name: u.name, email: u.email, role: u.role });
 const newPassword = { type: "string", minLength: 10, maxLength: 200 } as const;
 
-export async function authRoutes(app: FastifyInstance, store: AuthStore, guards: Guards): Promise<void> {
+// secure = the cookie is only sent over https (true when NODE_ENV=production).
+export async function authRoutes(app: FastifyInstance, store: AuthStore, guards: Guards, opts: { secure?: boolean } = {}): Promise<void> {
   // Checked when the email is unknown, so both cases take the same time.
   const dummy = await hashPassword(randomBytes(16).toString("hex"));
 
@@ -42,6 +43,8 @@ export async function authRoutes(app: FastifyInstance, store: AuthStore, guards:
       const token = randomBytes(32).toString("base64url");
       await store.createSession(sha(token), user.id, new Date(Date.now() + (req.body.keep ? KEEP_MS : TAB_MS)));
       await store.touchLogin(user.id);
+      // The cookie is the safe way (the page cannot read it). The token in the answer stays for now, so the old admin keeps working.
+      reply.header("set-cookie", sessionCookie(token, { secure: opts.secure === true, maxAgeSec: req.body.keep ? KEEP_MS / 1000 : undefined }));
       return { token, user: publicUser(user) };
     },
   );
@@ -49,8 +52,9 @@ export async function authRoutes(app: FastifyInstance, store: AuthStore, guards:
   app.get("/auth/me", { preValidation: guards.signedIn }, async (req) => ({ user: publicUser(req.user as UserRecord) }));
 
   app.post("/auth/logout", async (req, reply) => {
-    const token = bearer(req);
+    const token = bearer(req) || cookieValue(req, SESSION_COOKIE);
     if (token) await store.deleteSession(sha(token));
+    reply.header("set-cookie", clearedCookie(opts.secure === true));
     return reply.status(204).send();
   });
 
@@ -75,7 +79,7 @@ export async function authRoutes(app: FastifyInstance, store: AuthStore, guards:
         return reply.status(400).send({ error: "Current password is wrong." });
       }
       await store.setPassword(user.id, await hashPassword(req.body.password));
-      await store.deleteSessionsForUser(user.id, sha(bearer(req)));
+      await store.deleteSessionsForUser(user.id, sha(sessionToken(req)));
       return reply.status(204).send();
     },
   );
