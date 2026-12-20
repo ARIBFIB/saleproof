@@ -1,16 +1,16 @@
-# change3.ps1 - saleproof-nest coverage + include saleproof-nest in root typecheck / test
+# change4.ps1 - GitHub Actions CI (.github\workflows\ci.yml)
 #
-# What it changes (no backups are created):
-#   Backend\saleproof-nest\package.json
-#     + devDependency @vitest/coverage-v8 (same major as vitest)
-#     + script  "test:coverage": "vitest run --coverage"
-#   package.json (root)
-#     "typecheck" and "test" now also run Backend/saleproof-nest
-#     (so `npm run check` covers all 4 apps)
-# Then runs npm install in saleproof-nest and checks: npm run typecheck, npm test (root).
+# On every push to main / master and on every pull request it will:
+#   npm ci (root + api + nest + admin + client), then run
+#   deps:sync, lint, typecheck, test (all 4 apps), deps:graph, secrets, dup
+# Node 24, npm cache, old runs of the same branch are cancelled.
 #
-# Safe to run twice. If a file does not look as expected, NOTHING is changed.
-# Run (from the Code2 folder):  powershell -ExecutionPolicy Bypass -File .\change3.ps1
+# Not included on purpose: format:check (many files are not Prettier-formatted yet, it would fail),
+#   database tests (need a real MongoDB), next build (can come later as a separate job).
+# Note: CI only sees what you push. Commit and push change1 - change4 (with the package-lock.json files).
+#
+# Only creates one file. No backups. If ci.yml already exists it is NOT touched.
+# Run (from the Code2 folder):  powershell -ExecutionPolicy Bypass -File .\change4.ps1
 
 $ErrorActionPreference = 'Stop'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
@@ -20,82 +20,90 @@ $root = $null
 foreach ($start in @($PSScriptRoot, (Get-Location).Path)) {
     $d = $start
     while ($d -and -not $root) {
-        if ((Test-Path -LiteralPath (Join-Path $d 'package.json')) -and (Test-Path -LiteralPath (Join-Path $d 'Backend\saleproof-nest\package.json'))) { $root = $d }
+        if ((Test-Path -LiteralPath (Join-Path $d 'package.json')) -and (Test-Path -LiteralPath (Join-Path $d 'Backend\saleproof-api\package.json'))) { $root = $d }
         $d = Split-Path -Parent $d
     }
 }
-if (-not $root) { Write-Host 'Could not find Code2 root (Backend\saleproof-nest). Run this inside the Code2 folder.' -ForegroundColor Red; exit 1 }
+if (-not $root) { Write-Host 'Could not find Code2 root. Run this inside the Code2 folder.' -ForegroundColor Red; exit 1 }
 Write-Host ('Root: ' + $root) -ForegroundColor Cyan
 
-function Count-Of([string]$text, [string]$part) {
-    return $text.Split([string[]]@($part), [StringSplitOptions]::None).Count - 1
+# ---- check the npm scripts the workflow calls exist ----
+$pkg = [IO.File]::ReadAllText((Join-Path $root 'package.json'))
+foreach ($s in @('deps:sync', 'lint', 'typecheck', 'test', 'deps:graph', 'secrets', 'dup')) {
+    if (-not $pkg.Contains('"' + $s + '":')) { Write-Host ('Root package.json has no "' + $s + '" script (run change1 - change3 first). Nothing changed.') -ForegroundColor Red; exit 1 }
 }
 
-$rootPkgPath = Join-Path $root 'package.json'
-$nestDir     = Join-Path $root 'Backend\saleproof-nest'
-$nestPkgPath = Join-Path $nestDir 'package.json'
+$dir  = Join-Path $root '.github\workflows'
+$file = Join-Path $dir 'ci.yml'
+if (Test-Path -LiteralPath $file) { Write-Host 'ci.yml already exists, left as it is.' -ForegroundColor DarkGray; exit 0 }
 
-$rootPkg = [IO.File]::ReadAllText($rootPkgPath)
-$nestPkg = [IO.File]::ReadAllText($nestPkgPath)
+$yaml = @'
+name: CI
 
-# ---- check everything first ----
-$tcOld = 'npm --prefix Frontend/saleproof-client run typecheck'
-$tcNew = $tcOld + ' && npm --prefix Backend/saleproof-nest run typecheck'
-$tsOld = 'npm --prefix Frontend/saleproof-client test'
-$tsNew = $tsOld + ' && npm --prefix Backend/saleproof-nest test'
+on:
+  push:
+    branches: [main, master]
+  pull_request:
 
-$doRoot = $true
-if ($rootPkg.Contains('Backend/saleproof-nest run typecheck')) {
-    Write-Host 'Root scripts already include saleproof-nest, skipping.' -ForegroundColor DarkGray
-    $doRoot = $false
-} else {
-    if ((Count-Of $rootPkg $tcOld) -ne 1 -or (Count-Of $rootPkg $tsOld) -ne 1) {
-        Write-Host 'Root package.json "typecheck" / "test" scripts do not look as expected. Nothing changed.' -ForegroundColor Red; exit 1
-    }
-}
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
-$doNestScript = $true
-if ($nestPkg.Contains('"test:coverage"')) {
-    Write-Host 'saleproof-nest already has test:coverage, skipping script.' -ForegroundColor DarkGray
-    $doNestScript = $false
-} elseif ((Count-Of $nestPkg '"test:watch":') -ne 1) {
-    Write-Host 'saleproof-nest package.json does not look as expected ("test:watch" script missing). Nothing changed.' -ForegroundColor Red; exit 1
-}
+permissions:
+  contents: read
 
-# ---- apply ----
-if ($doRoot) {
-    $rootPkg = $rootPkg.Replace($tcOld, $tcNew).Replace($tsOld, $tsNew)
-    [IO.File]::WriteAllText($rootPkgPath, $rootPkg, $utf8)
-    Write-Host 'Root: typecheck and test now include saleproof-nest' -ForegroundColor Green
-}
+env:
+  HUSKY: "0"
 
-if ($doNestScript) {
-    $nl = if ($nestPkg.Contains("`r`n")) { "`r`n" } else { "`n" }
-    $eval = {
-        param($m)
-        $m.Groups[1].Value + '"test:coverage": "vitest run --coverage",' + $nl + $m.Value
-    }
-    $rx = New-Object System.Text.RegularExpressions.Regex('(?m)^([ \t]*)"test:watch":')
-    $nestPkg = $rx.Replace($nestPkg, $eval, 1)
-    [IO.File]::WriteAllText($nestPkgPath, $nestPkg, $utf8)
-    Write-Host 'saleproof-nest: added script test:coverage' -ForegroundColor Green
-}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
 
-# ---- install coverage tool (also installs nest dependencies) ----
-Write-Host 'npm install -D @vitest/coverage-v8@5 (saleproof-nest)' -ForegroundColor Cyan
-Push-Location $nestDir
-try {
-    & npm install -D '@vitest/coverage-v8@5' --no-audit --no-fund
-    if ($LASTEXITCODE -ne 0) { Write-Host 'npm install failed in saleproof-nest. Fix the error and run this script again.' -ForegroundColor Red; exit 1 }
-} finally { Pop-Location }
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            Backend/saleproof-api/package-lock.json
+            Backend/saleproof-nest/package-lock.json
+            Frontend/saleproof-admin/package-lock.json
+            Frontend/saleproof-client/package-lock.json
 
-# ---- verify ----
-Push-Location $root
-try {
-    Write-Host 'Check: npm run typecheck (all apps)' -ForegroundColor Cyan
-    & npm run typecheck
-    Write-Host 'Check: npm test (all apps)' -ForegroundColor Cyan
-    & npm test
-} finally { Pop-Location }
+      - name: Install (root + 4 apps)
+        run: |
+          for dir in . Backend/saleproof-api Backend/saleproof-nest Frontend/saleproof-admin Frontend/saleproof-client; do
+            echo "::group::npm ci in $dir"
+            npm ci --no-audit --no-fund --prefix "$dir"
+            echo "::endgroup::"
+          done
 
-Write-Host 'Done. change3 applied. Coverage: npm --prefix Backend/saleproof-nest run test:coverage' -ForegroundColor Green
+      - name: Dependency versions match
+        run: npm run deps:sync
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Tests
+        run: npm test
+
+      - name: Dependency rules
+        run: npm run deps:graph
+
+      - name: Secrets scan
+        run: npm run secrets
+
+      - name: Duplicate code
+        run: npm run dup
+'@
+
+New-Item -ItemType Directory -Force -Path $dir | Out-Null
+[IO.File]::WriteAllText($file, $yaml.Replace("`r`n", "`n"), $utf8)
+Write-Host 'Created .github\workflows\ci.yml' -ForegroundColor Green
+Write-Host 'Done. change4 applied. Commit and push to see it run on GitHub (Actions tab).' -ForegroundColor Green

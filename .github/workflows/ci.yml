@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  HUSKY: "0"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            Backend/saleproof-api/package-lock.json
+            Backend/saleproof-nest/package-lock.json
+            Frontend/saleproof-admin/package-lock.json
+            Frontend/saleproof-client/package-lock.json
+
+      - name: Install (root + 4 apps)
+        run: |
+          for dir in . Backend/saleproof-api Backend/saleproof-nest Frontend/saleproof-admin Frontend/saleproof-client; do
+            echo "::group::npm ci in $dir"
+            npm ci --no-audit --no-fund --prefix "$dir"
+            echo "::endgroup::"
+          done
+
+      - name: Dependency versions match
+        run: npm run deps:sync
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Tests
+        run: npm test
+
+      - name: Dependency rules
+        run: npm run deps:graph
+
+      - name: Secrets scan
+        run: npm run secrets
+
+      - name: Duplicate code
+        run: npm run dup
