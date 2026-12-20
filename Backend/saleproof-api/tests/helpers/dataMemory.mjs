@@ -3,7 +3,7 @@ export function memoryDatasets() {
   const sets = new Map();
   let n = 0;
   const rec = (d) => {
-    const { rows, ...r } = d;
+    const { rows: _rows, ...r } = d;
     return { ...r };
   };
   return {
@@ -22,13 +22,30 @@ export function memoryDatasets() {
       stats: async () => {
         const all = [...sets.values()];
         const published = all.filter((d) => d.published).length;
-        return { total: all.length, published, drafts: all.length - published, records: all.reduce((s, d) => s + d.records, 0), formats: new Set(all.map((d) => d.layout)).size };
+        return {
+          total: all.length,
+          published,
+          drafts: all.length - published,
+          records: all.reduce((s, d) => s + d.records, 0),
+          formats: new Set(all.map((d) => d.layout)).size,
+        };
       },
       findDataset: async (id) => (sets.has(id) ? { ...sets.get(id), rows: JSON.parse(JSON.stringify(sets.get(id).rows)) } : null),
       datasetExists: async (id) => sets.has(id),
       createDataset: async (i) => {
         const id = (++n).toString(16).padStart(24, "e");
-        const d = { id, name: i.name, layout: i.layout, map: i.map, fields: i.fields, records: i.rows.length, rows: i.rows, published: false, createdAt: new Date(Date.now() + n), publishedAt: null };
+        const d = {
+          id,
+          name: i.name,
+          layout: i.layout,
+          map: i.map,
+          fields: i.fields,
+          records: i.rows.length,
+          rows: i.rows,
+          published: false,
+          createdAt: new Date(Date.now() + n),
+          publishedAt: null,
+        };
         sets.set(id, d);
         return rec(d);
       },

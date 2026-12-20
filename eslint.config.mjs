@@ -28,6 +28,7 @@ export default tseslint.config(
       "react-hooks/rules-of-hooks": "warn",
       "react-hooks/exhaustive-deps": "warn",
       ...Object.fromEntries(Object.keys(nextPlugin.configs.recommended.rules).map((name) => [name, "warn"])),
+      "@next/next/no-html-link-for-pages": "off",
     },
   },
   ...tseslint.configs.recommended,

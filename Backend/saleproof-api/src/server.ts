@@ -15,12 +15,27 @@ import { intFrom } from "./envNumber.ts";
 
 async function main(): Promise<void> {
   const config = loadConfig();
-  const app = await buildApp(config, { ping: pingDb, store: mongoStore, admin: mongoStore, shops: mongoShopStore, site: mongoSiteStore, datasets: mongoDatasetStore, media: mongoMediaStore, downloads: mongoDownloadStore, files: diskStorage(config.uploadDir), integrations: mongoIntegrationStore, secretsKey: parseSecretsKey(process.env.SECRETS_KEY), history: mongoHistoryStore, publicCacheSeconds: intFrom(process.env.PUBLIC_CACHE_SECONDS, 15, 0, 600) });
+  const app = await buildApp(config, {
+    ping: pingDb,
+    store: mongoStore,
+    admin: mongoStore,
+    shops: mongoShopStore,
+    site: mongoSiteStore,
+    datasets: mongoDatasetStore,
+    media: mongoMediaStore,
+    downloads: mongoDownloadStore,
+    files: diskStorage(config.uploadDir),
+    integrations: mongoIntegrationStore,
+    secretsKey: parseSecretsKey(process.env.SECRETS_KEY),
+    history: mongoHistoryStore,
+    publicCacheSeconds: intFrom(process.env.PUBLIC_CACHE_SECONDS, 15, 0, 600),
+  });
 
   try {
     await connectDb(config);
   } catch (err) {
     // Only the message: the connection string (with password) is never printed.
+    // eslint-disable-next-line preserve-caught-error -- the cause is left out on purpose (it can hold connection details)
     throw new Error("Could not connect to MongoDB Atlas: " + (err instanceof Error ? err.message : "unknown error"));
   }
   await ensureIndexes();

@@ -111,7 +111,7 @@ export default function DataManager() {
     file
       .text()
       .then((t) => {
-        const looksJson = lower.endsWith(".json") || (lower.endsWith(".txt") && /^[\s\uFEFF]*[\[{]/.test(t));
+        const looksJson = lower.endsWith(".json") || (lower.endsWith(".txt") && /^[\s\uFEFF]*[[{]/.test(t));
         if (looksJson) ingest(t, file.name);
         else ingestCsv(t, file.name);
       })
@@ -166,7 +166,9 @@ export default function DataManager() {
     <>
       <div className="berry-top">
         <div className="stat-card stat-purple">
-          <span className="stat-icon"><Icon name="database" size={22} /></span>
+          <span className="stat-icon">
+            <Icon name="database" size={22} />
+          </span>
           <div className="stat-value">{saved.length}</div>
           <div className="stat-label">Saved data sets</div>
         </div>
@@ -213,8 +215,16 @@ export default function DataManager() {
               }}
             />
           </label>
-          {error ? <p role="alert" className="form-error">{error}</p> : null}
-          {msg ? <p role="status" className="muted notice" style={{ marginTop: 12 }}>{msg}</p> : null}
+          {error ? (
+            <p role="alert" className="form-error">
+              {error}
+            </p>
+          ) : null}
+          {msg ? (
+            <p role="status" className="muted notice" style={{ marginTop: 12 }}>
+              {msg}
+            </p>
+          ) : null}
         </div>
 
         {draft ? (
@@ -222,7 +232,9 @@ export default function DataManager() {
             <div className="card">
               <div className="card-head">
                 <h3>2. Detected structure</h3>
-                <span className="muted">{draft.rows.length} records | {draft.fields.length} fields | {draft.note}</span>
+                <span className="muted">
+                  {draft.rows.length} records | {draft.fields.length} fields | {draft.note}
+                </span>
               </div>
               <div className="table-wrap">
                 <table className="table">
@@ -237,8 +249,12 @@ export default function DataManager() {
                   <tbody>
                     {draft.fields.map((f) => (
                       <tr key={f.key}>
-                        <td><span className="key-chip">{f.key}</span></td>
-                        <td><span className="badge badge-review">{f.type}</span></td>
+                        <td>
+                          <span className="key-chip">{f.key}</span>
+                        </td>
+                        <td>
+                          <span className="badge badge-review">{f.type}</span>
+                        </td>
                         <td>{f.sample || <span className="muted">-</span>}</td>
                         <td>{f.filled}%</td>
                       </tr>
@@ -255,12 +271,7 @@ export default function DataManager() {
               </div>
               <div className="layout-grid">
                 {LAYOUT_ORDER.map((l) => (
-                  <button
-                    key={l}
-                    type="button"
-                    className={"layout-opt" + (layout === l ? " active" : "")}
-                    onClick={() => chooseLayout(l)}
-                  >
+                  <button key={l} type="button" className={"layout-opt" + (layout === l ? " active" : "")} onClick={() => chooseLayout(l)}>
                     <strong>{LAYOUTS[l].label}</strong>
                     <span className="muted">{LAYOUTS[l].desc}</span>
                     {l === draft.suggested ? <span className="badge badge-live">Suggested</span> : null}
@@ -270,10 +281,14 @@ export default function DataManager() {
 
               <div className="card-head" style={{ marginTop: 22 }}>
                 <h3>4. Match fields</h3>
-                <span className="muted">{matched} of {LAYOUTS[layout].slots.length} matched automatically</span>
+                <span className="muted">
+                  {matched} of {LAYOUTS[layout].slots.length} matched automatically
+                </span>
               </div>
               {LAYOUTS[layout].slots.length === 0 ? (
-                <p className="muted" style={{ margin: 0 }}>The table shows the first 6 fields automatically.</p>
+                <p className="muted" style={{ margin: 0 }}>
+                  The table shows the first 6 fields automatically.
+                </p>
               ) : (
                 <div className="map-grid">
                   {LAYOUTS[layout].slots.map((s) => (
@@ -287,7 +302,9 @@ export default function DataManager() {
                       >
                         <option value="">- none -</option>
                         {draft.fields.map((f) => (
-                          <option key={f.key} value={f.key}>{f.key}</option>
+                          <option key={f.key} value={f.key}>
+                            {f.key}
+                          </option>
                         ))}
                       </select>
                     </div>
@@ -313,7 +330,9 @@ export default function DataManager() {
                 <button type="button" className="btn btn-primary" onClick={save}>
                   <Icon name="check" size={18} /> Save as draft
                 </button>
-                <button type="button" className="btn" onClick={() => setDraft(null)}>Cancel</button>
+                <button type="button" className="btn" onClick={() => setDraft(null)}>
+                  Cancel
+                </button>
               </div>
             </div>
           </>
@@ -333,26 +352,38 @@ export default function DataManager() {
                   <th>Records</th>
                   <th>Added</th>
                   <th>Status</th>
-                  <th><span className="sr-only">Actions</span></th>
+                  <th>
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {saved.map((d) => (
                   <tr key={d.id}>
-                    <td><strong>{d.name}</strong></td>
+                    <td>
+                      <strong>{d.name}</strong>
+                    </td>
                     <td>{LAYOUTS[d.layout].label}</td>
                     <td>{d.rows.length}</td>
                     <td>{d.created}</td>
-                    <td><span className={"badge " + (d.published ? "badge-published" : "badge-draft")}>{d.published ? "Published" : "Draft"}</span></td>
+                    <td>
+                      <span className={"badge " + (d.published ? "badge-published" : "badge-draft")}>{d.published ? "Published" : "Draft"}</span>
+                    </td>
                     <td>
                       <div className="row-actions">
                         {confirmId === d.id ? (
                           <>
-                            <button type="button" className="btn btn-danger" onClick={() => remove(d.id)}>Delete</button>
-                            <button type="button" className="btn" autoFocus onClick={() => setConfirmId(null)}>Cancel</button>
+                            <button type="button" className="btn btn-danger" onClick={() => remove(d.id)}>
+                              Delete
+                            </button>
+                            <button type="button" className="btn" autoFocus onClick={() => setConfirmId(null)}>
+                              Cancel
+                            </button>
                           </>
                         ) : (
-                          <button type="button" className="btn" aria-label={"Remove " + d.name} onClick={() => setConfirmId(d.id)}>Remove</button>
+                          <button type="button" className="btn" aria-label={"Remove " + d.name} onClick={() => setConfirmId(d.id)}>
+                            Remove
+                          </button>
                         )}
                       </div>
                     </td>
@@ -360,7 +391,9 @@ export default function DataManager() {
                 ))}
                 {saved.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="muted empty">Nothing saved yet. Upload a file above.</td>
+                    <td colSpan={6} className="muted empty">
+                      Nothing saved yet. Upload a file above.
+                    </td>
                   </tr>
                 ) : null}
               </tbody>

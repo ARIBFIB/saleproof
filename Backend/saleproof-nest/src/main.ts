@@ -15,6 +15,7 @@ async function main(): Promise<void> {
     await connectDb(config);
   } catch (err) {
     // Only the message: the connection string (with password) is never printed.
+    // eslint-disable-next-line preserve-caught-error -- the cause is left out on purpose (it can hold connection details)
     throw new Error("Could not connect to MongoDB Atlas: " + (err instanceof Error ? err.message : "unknown error"));
   }
   await ensureIndexes();
@@ -28,7 +29,10 @@ async function main(): Promise<void> {
   await setupApp(app, config.corsOrigins);
   setupDocs(app);
   app.enableShutdownHooks();
-  app.getHttpAdapter().getInstance().addHook("onClose", async () => closeDb());
+  app
+    .getHttpAdapter()
+    .getInstance()
+    .addHook("onClose", async () => closeDb());
   await app.listen(config.port, config.host);
 }
 

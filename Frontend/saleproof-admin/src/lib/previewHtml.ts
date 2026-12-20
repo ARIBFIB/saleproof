@@ -49,7 +49,7 @@ const BOOT_JS = [
   'function fmt(a){if(a instanceof Error)return a.stack||a.message;if(typeof a==="string")return a;try{return JSON.stringify(a)}catch(e){return String(a)}}',
   'function send(level,args){try{parent.postMessage({sp:"preview",level:level,text:Array.prototype.map.call(args,fmt).join(" ")},"*")}catch(e){}}',
   '["log","info","warn","error"].forEach(function(l){var o=console[l];console[l]=function(){send(l,arguments);o.apply(console,arguments)}});',
-  '(window.__pre||[]).forEach(function(m){send(m[0],[m[1]])});',
+  "(window.__pre||[]).forEach(function(m){send(m[0],[m[1]])});",
   'window.addEventListener("error",function(e){send("error",[e.message+(e.lineno?" (line "+e.lineno+")":"")])});',
   'window.addEventListener("unhandledrejection",function(e){send("error",[e.reason||"Unhandled promise rejection"])});',
   'function blob(code){return URL.createObjectURL(new Blob([code],{type:"text/javascript"}))}',
@@ -57,14 +57,14 @@ const BOOT_JS = [
   "Object.keys(P.cdn).forEach(function(k){imports[k]=P.cdn[k]});",
   'Object.keys(P.mods).forEach(function(id){urls[id]=blob(P.mods[id]);imports["@sp/"+id]=urls[id]});',
   'var s=document.createElement("script");s.type="importmap";s.textContent=JSON.stringify({imports:imports});document.head.appendChild(s);',
-  "P.css.forEach(function(c){var st=document.createElement(\"style\");if(/@apply|@layer/.test(c))st.type=\"text/tailwindcss\";st.textContent=c;document.head.appendChild(st)});",
+  'P.css.forEach(function(c){var st=document.createElement("style");if(/@apply|@layer/.test(c))st.type="text/tailwindcss";st.textContent=c;document.head.appendChild(st)});',
   'Promise.all([import("react"),import("react-dom/client"),import(urls["demo"])]).then(function(r){',
   "var React=r[0].default||r[0];var RD=r[1];var mod=r[2];",
   "var C=mod.default||mod.Demo||mod[Object.keys(mod)[0]];",
   'if(!C)throw new Error("demo.tsx has no default export.");',
   'RD.createRoot(document.getElementById("root")).render(React.createElement(C));',
   'send("info",["Preview rendered."]);',
-  "}).catch(function(e){send(\"error\",[e])});",
+  '}).catch(function(e){send("error",[e])});',
   "})();",
 ].join("\n");
 
@@ -75,7 +75,7 @@ async function compile(code: string, name: string): Promise<string> {
   try {
     return transform(code, { transforms, jsxRuntime: "automatic", production: true }).code;
   } catch (e) {
-    throw new Error("Compile error (" + name + "): " + (e instanceof Error ? e.message : String(e)));
+    throw new Error("Compile error (" + name + "): " + (e instanceof Error ? e.message : String(e)), { cause: e });
   }
 }
 
@@ -229,14 +229,24 @@ export async function buildPreview(inp: PreviewInput): Promise<PreviewResult> {
   const payload = JSON.stringify({ cdn, mods, css: cssList, tw }).replace(/</g, "\\u003c");
 
   const html =
-    "<!doctype html><html" + (inp.dark ? ' class="dark"' : "") + '><head><meta charset="utf-8">' +
+    "<!doctype html><html" +
+    (inp.dark ? ' class="dark"' : "") +
+    '><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1">' +
-    '<script id="payload" type="application/json">' + payload + "</script>" +
+    '<script id="payload" type="application/json">' +
+    payload +
+    "</script>" +
     '<script src="https://cdn.tailwindcss.com"></script>' +
-    "<style>" + BASE_CSS + "</style>" +
-    "<script>" + TW_JS + "</script>" +
+    "<style>" +
+    BASE_CSS +
+    "</style>" +
+    "<script>" +
+    TW_JS +
+    "</script>" +
     '</head><body><div id="root"></div>' +
-    "<script>" + BOOT_JS + "</script></body></html>";
+    "<script>" +
+    BOOT_JS +
+    "</script></body></html>";
 
   return { html, warnings };
 }

@@ -1,18 +1,6 @@
 // Placeholder logic (saved in localStorage). Replace with api() calls (src/lib/api.ts) when the backend is ready.
 
-export type Layout =
-  | "cards"
-  | "store"
-  | "blog"
-  | "jobs"
-  | "contacts"
-  | "property"
-  | "menu"
-  | "events"
-  | "services"
-  | "courses"
-  | "gallery"
-  | "table";
+export type Layout = "cards" | "store" | "blog" | "jobs" | "contacts" | "property" | "menu" | "events" | "services" | "courses" | "gallery" | "table";
 export type Row = Record<string, unknown>;
 export type FieldType = "text" | "number" | "boolean" | "url" | "image" | "email" | "phone" | "date" | "list" | "object";
 export type FieldInfo = { key: string; type: FieldType; sample: string; filled: number };
@@ -33,20 +21,7 @@ export const MAX_ROWS = 2000;
 
 type Slot = { key: string; label: string; hints: string[] };
 
-export const LAYOUT_ORDER: Layout[] = [
-  "cards",
-  "store",
-  "blog",
-  "jobs",
-  "contacts",
-  "property",
-  "menu",
-  "events",
-  "services",
-  "courses",
-  "gallery",
-  "table",
-];
+export const LAYOUT_ORDER: Layout[] = ["cards", "store", "blog", "jobs", "contacts", "property", "menu", "events", "services", "courses", "gallery", "table"];
 
 export const LAYOUTS: Record<Layout, { label: string; desc: string; slots: Slot[] }> = {
   cards: {
@@ -187,7 +162,7 @@ export const SAMPLE_JSON = JSON.stringify(
     { name: "Earbuds Pro", brand: "QCY", price: 4200, stock: 40, category: "Audio" },
   ],
   null,
-  2
+  2,
 );
 
 function isRow(v: unknown): v is Row {
@@ -195,7 +170,7 @@ function isRow(v: unknown): v is Row {
 }
 
 export function show(v: unknown, max = 120): string {
-  let s = "";
+  let s: string;
   if (v === null || v === undefined) s = "";
   else if (Array.isArray(v)) s = v.map((x) => (typeof x === "object" && x !== null ? JSON.stringify(x) : String(x))).join(", ");
   else if (typeof v === "object") s = JSON.stringify(v);

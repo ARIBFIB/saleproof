@@ -1,7 +1,7 @@
 import type { Row } from "@/lib/types";
 
 export function text(v: unknown, max = 200): string {
-  let s = "";
+  let s: string;
   if (v === null || v === undefined) s = "";
   else if (Array.isArray(v)) s = v.map((x) => (typeof x === "object" && x !== null ? JSON.stringify(x) : String(x))).join(", ");
   else if (typeof v === "object") s = JSON.stringify(v);

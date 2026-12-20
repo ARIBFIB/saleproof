@@ -3,12 +3,12 @@ import { randomBytes } from "node:crypto";
 // 24 hex letters: also a valid MongoDB id, so the file and its record share one id.
 export const newId = (): string => randomBytes(12).toString("hex");
 
-const CONTROL = /[\u0000-\u001f\u007f]/g;
+const CONTROL = /[\u0000-\u001f\u007f]/g; // eslint-disable-line no-control-regex -- exactly what is removed here
 
 // File name from the x-file-name header (URL-encoded by the screen). Returns "" when it is not usable.
 export function cleanFileName(raw: unknown): string {
   if (typeof raw !== "string") return "";
-  let name = raw;
+  let name: string;
   try {
     name = decodeURIComponent(raw);
   } catch {

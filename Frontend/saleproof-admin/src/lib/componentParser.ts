@@ -17,7 +17,7 @@ export interface ParsedComponent {
   warnings: string[];
 }
 
-const FILE_RE = /^\s*([A-Za-z0-9_\-.\/\[\]()@]+\.(?:tsx|jsx|ts|js|mjs|cjs|css|json))\s*$/;
+const FILE_RE = /^\s*([A-Za-z0-9_\-./[\]()@]+\.(?:tsx|jsx|ts|js|mjs|cjs|css|json))\s*$/;
 const SHELL = new Set(["bash", "sh", "shell", "zsh", "powershell", "ps1", "console", "cmd", "terminal", "text", "txt"]);
 const NPM_RE = /^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/i;
 
@@ -82,7 +82,10 @@ function detectExport(src: string): Exp {
   if (/export\s+default\s+/.test(src)) return { kind: "default", name: "Component" };
   const n = /export\s*\{([^}]*)\}/.exec(src);
   if (n && n[1]) {
-    const first = n[1].split(",").map((s) => s.trim()).filter(Boolean)[0];
+    const first = n[1]
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)[0];
     if (first) {
       const nm = (first.split(/\s+as\s+/).pop() ?? first).trim();
       if (nm === "default") return { kind: "default", name: "Component" };
@@ -95,7 +98,12 @@ function detectExport(src: string): Exp {
 }
 
 function clean(lines: string[]): string {
-  return lines.join("\n").replace(/^\s*\n+/, "").replace(/\s+$/, "") + "\n";
+  return (
+    lines
+      .join("\n")
+      .replace(/^\s*\n+/, "")
+      .replace(/\s+$/, "") + "\n"
+  );
 }
 
 function titleCase(base: string): string {
@@ -193,7 +201,7 @@ export function parseComponentText(raw: string): ParsedComponent {
     if (ex && ex.kind === "default") {
       demo = 'import Component from "' + spec + '";\n\nexport default function Demo() {\n  return <Component />;\n}\n';
     } else if (ex) {
-      demo = 'import { ' + ex.name + ' } from "' + spec + '";\n\nexport default function Demo() {\n  return <' + ex.name + ' />;\n}\n';
+      demo = "import { " + ex.name + ' } from "' + spec + '";\n\nexport default function Demo() {\n  return <' + ex.name + " />;\n}\n";
     } else {
       warnings.push("No export found in the component, so a demo could not be created automatically.");
     }
