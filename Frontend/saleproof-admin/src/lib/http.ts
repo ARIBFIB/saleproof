@@ -12,11 +12,13 @@ export class ApiError extends Error {
   }
 }
 
-// Nest sends { message: "..." } or { message: ["...", "..."] }. Only 400s carry text meant for people.
+// The backend sends { error: "..." } (Nest's ErrorFilter). Older shapes { message } are read too.
+// Only 400 (a form problem) and 409 (a rule such as "last Owner") carry text meant for people.
 export function detailFrom(status: number, text: string): string | undefined {
-  if (status !== 400 || !text) return undefined;
+  if ((status !== 400 && status !== 409) || !text) return undefined;
   try {
-    const m = (JSON.parse(text) as { message?: unknown }).message;
+    const body = JSON.parse(text) as { error?: unknown; message?: unknown };
+    const m = typeof body.error === "string" ? body.error : body.message;
     const out = Array.isArray(m) ? m.filter((x) => typeof x === "string").join(" ") : m;
     return typeof out === "string" && out.length > 0 && out.length <= 200 ? out : undefined;
   } catch {

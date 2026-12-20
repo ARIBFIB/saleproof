@@ -1,15 +1,20 @@
-import { useMutation, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
 // One place for query keys, so a mutation can refresh exactly the lists it changed.
 //   qc.invalidateQueries({ queryKey: keys.users.all })
 export const keys = {
   me: ["auth", "me"] as const,
-  users: { all: ["users"] as const, list: (page: number, q = "") => ["users", "list", page, q] as const },
+  users: {
+    all: ["users"] as const,
+    list: (page: number, q = "", status = "") => ["users", "list", page, q, status] as const,
+    summary: ["users", "summary"] as const,
+  },
   permissions: ["permissions"] as const,
 };
 
-type QueryOpts = { enabled?: boolean; staleTime?: number; refetchInterval?: number | false };
+// keepPrevious: while the next page loads, keep showing the last one instead of an empty table.
+type QueryOpts = { enabled?: boolean; staleTime?: number; refetchInterval?: number | false; keepPrevious?: boolean };
 
 // Small wrappers so screens do not repeat fetch / loading / refresh code.
 //   const users = useApiQuery<{ items: User[]; total: number }>(keys.users.list(page), "/admin/users?page=" + page);
@@ -23,18 +28,23 @@ export function useApiQuery<T>(key: QueryKey, path: string, opts: QueryOpts | bo
     enabled: o.enabled ?? true,
     staleTime: o.staleTime,
     refetchInterval: o.refetchInterval,
+    placeholderData: o.keepPrevious ? keepPreviousData : undefined,
   });
 }
 
 export function useApiMutation<T, B = unknown>(
   method: "POST" | "PUT" | "PATCH" | "DELETE",
   path: string | ((body: B) => string),
-  opts: { invalidate?: QueryKey[]; onError?: (err: Error) => void } = {},
+  // toBody: what goes in the request body when it is not the same as the value passed to mutate().
+  opts: { invalidate?: QueryKey[]; onError?: (err: Error) => void; toBody?: (body: B) => unknown } = {},
 ) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: B) =>
-      api<T>(typeof path === "function" ? path(body) : path, { method, body: method === "DELETE" ? undefined : JSON.stringify(body) }),
+      api<T>(typeof path === "function" ? path(body) : path, {
+        method,
+        body: method === "DELETE" ? undefined : JSON.stringify(opts.toBody ? opts.toBody(body) : body),
+      }),
     onSuccess: () => Promise.all((opts.invalidate ?? []).map((queryKey) => qc.invalidateQueries({ queryKey }))),
     onError: opts.onError,
   });

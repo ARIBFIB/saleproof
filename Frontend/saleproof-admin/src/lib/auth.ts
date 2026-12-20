@@ -126,6 +126,7 @@ export async function requestReset(email: string): Promise<LoginResult> {
     try {
       await api<void>("/auth/forgot-password", { method: "POST", body: JSON.stringify({ email: e }) });
     } catch (err) {
+      if (err instanceof ApiError && err.status === 429) return { ok: false, error: "Too many requests. Please wait a minute and try again." };
       if (!(err instanceof ApiError && err.status >= 400 && err.status < 500)) {
         return { ok: false, error: "Could not reach the server. Check your connection and try again." };
       }

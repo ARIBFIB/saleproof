@@ -41,7 +41,11 @@ test("401 on login / reset is not a session expiry", () => {
 import { detailFrom } from "../src/lib/http.ts";
 import { checkNewPassword, strength } from "../src/lib/password.ts";
 
-test("detailFrom only passes short 400 messages through", () => {
+test("detailFrom only passes short 400 / 409 messages through", () => {
+  // The backend (Nest ErrorFilter) answers { error: "..." }.
+  assert.equal(detailFrom(400, '{"error":"Current password is wrong."}'), "Current password is wrong.");
+  assert.equal(detailFrom(409, '{"error":"At least one active Owner is required."}'), "At least one active Owner is required.");
+  assert.equal(detailFrom(404, '{"error":"Not found."}'), undefined);
   assert.equal(detailFrom(400, '{"message":"Current password is wrong."}'), "Current password is wrong.");
   assert.equal(detailFrom(400, '{"message":["a.","b."]}'), "a. b.");
   assert.equal(detailFrom(500, '{"message":"stack trace"}'), undefined);

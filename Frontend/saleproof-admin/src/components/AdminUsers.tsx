@@ -6,7 +6,9 @@ import { useEffect, useState } from "react";
 import Icon from "@/components/Icon";
 import { useEscape } from "@/lib/a11y";
 import { getSession } from "@/lib/session";
+import AdminUsersApi from "@/components/AdminUsersApi";
 import MiniStat from "@/components/MiniStat";
+import { AUTH_MODE } from "@/lib/auth";
 import {
   ROLES,
   ROLE_INFO,
@@ -27,7 +29,12 @@ type Tab = (typeof TABS)[number];
 
 const LAST_OWNER_MSG = "At least one active Owner is required. Make someone else an Owner first.";
 
+// Demo mode keeps the list in this browser. With the backend (api mode) the list comes from /admin/users.
 export default function AdminUsers() {
+  return AUTH_MODE === "api" ? <AdminUsersApi /> : <AdminUsersLocal />;
+}
+
+function AdminUsersLocal() {
   const [users, setUsers] = useState<User[]>([]);
   const [ready, setReady] = useState(false);
   const [me, setMe] = useState("");
