@@ -39,10 +39,10 @@ async function setup() {
 }
 
 // A real 1000 x 600 picture, made on the spot.
-const big = (fmt) =>
-  sharp({ create: { width: 1000, height: 600, channels: 3, background: { r: 200, g: 60, b: 60 } } })
-    [fmt]()
-    .toBuffer();
+const big = (fmt) => {
+  const image = sharp({ create: { width: 1000, height: 600, channels: 3, background: { r: 200, g: 60, b: 60 } } });
+  return image[fmt]().toBuffer();
+};
 
 test("thumb: a big picture comes back small, as WebP, with cache headers", async () => {
   const { app, up, thumb } = await setup();
