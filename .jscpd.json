@@ -1,0 +1,9 @@
+{
+  "path": ["Backend/saleproof-api/src", "Backend/saleproof-nest/src", "Frontend/saleproof-admin/src", "Frontend/saleproof-client/src"],
+  "ignore": ["**/node_modules/**", "**/.next/**", "**/dist/**"],
+  "minLines": 10,
+  "minTokens": 80,
+  "threshold": 5,
+  "reporters": ["console"],
+  "gitignore": true
+}

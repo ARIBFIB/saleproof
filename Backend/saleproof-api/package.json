@@ -22,12 +22,12 @@
     "@fastify/helmet": "^13.2.1",
     "@fastify/rate-limit": "^11.3.0",
     "@fastify/under-pressure": "^9.2.2",
-    "fastify": "^5.12.8",
-    "mongoose": "^9.13.2"
+    "fastify": "^5.12.10",
+    "mongoose": "^9.13.6"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "autocannon": "^9.0.0",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   }
 }
