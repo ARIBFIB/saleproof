@@ -1,7 +1,7 @@
 import js from "@eslint/js";
 import tseslint from "typescript-eslint";
-
-const noopRule = { meta: { schema: [] }, create: () => ({}) };
+import reactHooks from "eslint-plugin-react-hooks";
+import nextPlugin from "@next/eslint-plugin-next";
 
 // Starter rules for the whole repo. Problems show as warnings so old code does not block a commit;
 // only real mistakes (such as a syntax error) stop it. Tighten the rules later, one at a time.
@@ -21,11 +21,13 @@ export default tseslint.config(
   },
   js.configs.recommended,
   {
-    // The Next.js apps have comments like "eslint-disable-next-line @next/next/no-img-element". These empty rules
-    // only make those names known to ESLint (the real Next.js and React Hooks plugins are not installed here).
-    plugins: {
-      "@next/next": { rules: { "no-img-element": noopRule } },
-      "react-hooks": { rules: { "exhaustive-deps": noopRule, "rules-of-hooks": noopRule } },
+    // Real React Hooks and Next.js rules for the two Next.js apps. Everything is a warning so old code does not block a commit.
+    files: ["Frontend/**/*.{ts,tsx}"],
+    plugins: { "react-hooks": reactHooks, "@next/next": nextPlugin },
+    rules: {
+      "react-hooks/rules-of-hooks": "warn",
+      "react-hooks/exhaustive-deps": "warn",
+      ...Object.fromEntries(Object.keys(nextPlugin.configs.recommended.rules).map((name) => [name, "warn"])),
     },
   },
   ...tseslint.configs.recommended,
