@@ -6,6 +6,7 @@ import { ensureSiteIndexes, mongoSiteStore } from "./site/mongoStore.ts";
 import { ensureShopIndexes, mongoShopStore } from "./shops/mongoStore.ts";
 import { closeDb, connectDb, pingDb } from "./db.ts";
 import { ensureDownloadIndexes, mongoDownloadStore } from "./downloads/mongoStore.ts";
+import { ensureOrderIndexes, mongoOrderStore } from "./orders/mongoStore.ts";
 import { diskStorage } from "./files/diskStorage.ts";
 import { ensureMediaIndexes, mongoMediaStore } from "./media/mongoStore.ts";
 import { ensureIntegrationIndexes, mongoIntegrationStore } from "./integrations/mongoStore.ts";
@@ -24,6 +25,7 @@ async function main(): Promise<void> {
     datasets: mongoDatasetStore,
     media: mongoMediaStore,
     downloads: mongoDownloadStore,
+    orders: mongoOrderStore,
     files: diskStorage(config.uploadDir),
     integrations: mongoIntegrationStore,
     secretsKey: parseSecretsKey(process.env.SECRETS_KEY),
@@ -44,6 +46,7 @@ async function main(): Promise<void> {
   await ensureDatasetIndexes();
   await ensureMediaIndexes();
   await ensureDownloadIndexes();
+  await ensureOrderIndexes();
   await ensureIntegrationIndexes();
   await ensureHistoryIndexes();
   app.log.info("MongoDB connected");

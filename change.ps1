@@ -1,17 +1,15 @@
-# change1.ps1 - SaleProof: install the chosen packages for the new features. No backups are created.
+# change3.ps1 - SaleProof: make the GitHub CI "Lint" step pass. No backups are created.
 #
-# Only package.json and package-lock.json of two apps change (npm does it). No source file is touched.
-#   Backend\saleproof-api   : csv-writer, resend, croner, @oslojs/otp, ua-parser-js@1.0.42, decimal.js,
-#                             bad-words, tldts, p-queue, tar  (+ @types/ua-parser-js as dev)
-#   Frontend\saleproof-client: fuse.js
+#   EDIT Backend\saleproof-api\tests\thumb.test.mjs   the one lint ERROR (line 44): a line break before [fmt] is joined
+#   EDIT Backend\saleproof-api\src\orders\mongoStore.ts   removes an unused import (a warning from change2)
 #
-# Not installed on purpose (see the notes printed at the end):
-#   payments, permissions library, audit log, SEO, WhatsApp, media extras
+# The other 8 lint messages are only warnings (<img> tags, hook dependencies, unused assignments).
+# They do not fail CI and are left alone on purpose.
 #
-# Run from the Code2 folder or the repo root:   .\change1.ps1
+# Run from the Code2 folder or the repo root:   .\change3.ps1
 
 $ErrorActionPreference = "Stop"
-Write-Host "change1.ps1 (v3)" -ForegroundColor DarkGray
+Write-Host "change3.ps1 (v1) - CI lint fix" -ForegroundColor DarkGray
 
 function Find-Folder([string]$rel) {
   foreach ($base in @((Get-Location).Path, (Join-Path (Get-Location).Path "saleproof"), $PSScriptRoot)) {
@@ -23,71 +21,64 @@ function Find-Folder([string]$rel) {
 }
 
 $api = Find-Folder "Backend\saleproof-api"
-$client = Find-Folder "Frontend\saleproof-client"
 if (-not $api) { throw "Backend\saleproof-api not found. Run this script from the Code2 folder (or the repo root)." }
-if (-not $client) { throw "Frontend\saleproof-client not found. Run this script from the Code2 folder (or the repo root)." }
+$root = (Get-Item -LiteralPath $api).Parent.Parent.FullName
 
-if (-not (Get-Command node -ErrorAction SilentlyContinue)) { throw "Node.js is not installed." }
-$nodeVersion = [version]((node -v).TrimStart("v"))
-# p-queue and tar need Node 22 or newer (the API already needs 22.18).
-if ($nodeVersion.Major -lt 22) { throw "Node 22 or newer is needed (you have $nodeVersion)." }
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+function Read-Text([string]$path) { return [System.IO.File]::ReadAllText($path, $utf8) }
+function Write-Text([string]$path, [string]$text) { [System.IO.File]::WriteAllText($path, $text, $utf8) }
 
-function Install-Packages([string]$dir, [string[]]$packages, [bool]$dev = $false) {
-  Push-Location $dir
-  try {
-    $flag = "--save-prod"
-    if ($dev) { $flag = "--save-dev" }
-    Write-Host ("  npm install " + $flag + " " + ($packages -join " ")) -ForegroundColor DarkGray
-    & npm.cmd install --no-audit --no-fund $flag @packages
-    if ($LASTEXITCODE -ne 0) { throw "npm install failed in $dir" }
-  } finally {
-    Pop-Location
-  }
+# ---- 1. thumb.test.mjs : join "...})" + newline + "[fmt]()" + newline + ".toBuffer();" into one line ----
+$thumbPath = Join-Path $api "tests\thumb.test.mjs"
+if (-not (Test-Path -LiteralPath $thumbPath)) { throw "tests\thumb.test.mjs not found in $api" }
+$thumb = Read-Text $thumbPath
+$pattern = '\r?\n[ \t]+\[fmt\]\(\)\r?\n[ \t]+\.toBuffer\(\);'
+$count = [regex]::Matches($thumb, $pattern).Count
+if ($count -eq 1) {
+  $thumb = [regex]::Replace($thumb, $pattern, '[fmt]().toBuffer();')
+  Write-Text $thumbPath $thumb
+  Write-Host "  tests\thumb.test.mjs : fixed" -ForegroundColor Green
+} elseif ($thumb.Contains("[fmt]().toBuffer();")) {
+  Write-Host "  tests\thumb.test.mjs : already fixed, skipped" -ForegroundColor DarkGray
+} else {
+  throw "tests\thumb.test.mjs : the lines to fix were not found (found $count), so nothing was changed."
 }
 
-Write-Host ""
-Write-Host "== Backend\saleproof-api ==" -ForegroundColor Cyan
+# ---- 2. mongoStore.ts : drop the unused OrderKind import ----
+$storePath = Join-Path $api "src\orders\mongoStore.ts"
+if (Test-Path -LiteralPath $storePath) {
+  $store = Read-Text $storePath
+  $old = 'type OrderFilter, type OrderKind, type OrderRecord'
+  if ($store.Contains($old)) {
+    Write-Text $storePath $store.Replace($old, 'type OrderFilter, type OrderRecord')
+    Write-Host "  src\orders\mongoStore.ts : unused import removed" -ForegroundColor Green
+  } else {
+    Write-Host "  src\orders\mongoStore.ts : nothing to change" -ForegroundColor DarkGray
+  }
+} else {
+  Write-Host "  src\orders\mongoStore.ts : not found (change2.ps1 not run yet?), skipped" -ForegroundColor Yellow
+}
 
-# 1 Orders / Inquiries inbox : CSV export of orders
-# 2 Email notifications      : Resend (one small client; the key is kept in Integrations, encrypted)
-# 4 Scheduled publishing     : Croner (small, no dependencies, ESM)
-# 6 Two-factor sign-in       : @oslojs/otp (TOTP codes; works with our own sessions)
-# 8 Shop analytics           : ua-parser-js pinned to 1.0.42 (MIT). Version 2 is AGPL, so it is NOT used.
-# 11 Stock and coupons       : decimal.js (exact money maths)
-# 12 Reviews and ratings     : bad-words (first filter; the admin still approves each review)
-# 14 Custom domains          : tldts (checks that a domain name is valid)
-# 16 Webhooks                : p-queue (limits parallel deliveries, retry later)
-# 17 Automated backups       : tar (packs the uploads folder; croner above runs it)
-Install-Packages $api @(
-  "csv-writer",
-  "resend",
-  "croner",
-  "@oslojs/otp",
-  "ua-parser-js@1.0.42",
-  "decimal.js",
-  "bad-words",
-  "tldts",
-  "p-queue",
-  "tar"
-)
-Install-Packages $api @("@types/ua-parser-js") $true
-
+# ---- 3. Run the same lint CI runs ----
 Write-Host ""
-Write-Host "== Frontend\saleproof-client ==" -ForegroundColor Cyan
-
-# 10 Shop search and filter : fuse.js (typo-tolerant search over the shop rows, in the browser)
-Install-Packages $client @("fuse.js")
-
+if (-not (Test-Path -LiteralPath (Join-Path $root "node_modules"))) {
+  Write-Host "The repo root has no node_modules yet, so lint was not run. Run these once, then lint:" -ForegroundColor Yellow
+  Write-Host "  cd `"$root`"; npm install; npm run lint"
+  return
+}
+Write-Host "Running lint (same as CI)..." -ForegroundColor Cyan
+Push-Location $root
+try {
+  & npm.cmd run lint
+  $code = $LASTEXITCODE
+} finally {
+  Pop-Location
+}
 Write-Host ""
-Write-Host "Done. Packages are installed." -ForegroundColor Green
+if ($code -eq 0) {
+  Write-Host "Done. Lint has no errors (warnings may still be listed above). Commit and push; CI should turn green." -ForegroundColor Green
+} else {
+  Write-Host "Lint still reports an error. Copy the output above and send it to me." -ForegroundColor Red
+}
 Write-Host ""
-Write-Host "Left out on purpose:" -ForegroundColor Yellow
-Write-Host "  3  Payments       : the gateway depends on the country of the business (Stripe, PayPal, Square, Mollie are not open everywhere)."
-Write-Host "                      Tell me the country / gateway first. Note: @stripe/stripe-js is browser-only; the server needs 'stripe'."
-Write-Host "  5  Audit log      : Fastify already has pino; the log is kept in MongoDB, no new package."
-Write-Host "  7  Permissions    : the roles (Owner / Editor / Viewer) are enough for now. @casl/ability can be added when per-shop rules are designed."
-Write-Host "  9  SEO            : Next.js already has sitemap, metadata and OG images built in."
-Write-Host "  13 WhatsApp       : a wa.me link needs no package. whatsapp-web.js and baileys are unofficial and can get the number banned."
-Write-Host "  15 Media          : sharp is already installed and removes photo metadata."
-Write-Host ""
-Write-Host "Next: .\change2.ps1 will be the first real module (Orders inbox API)." -ForegroundColor Yellow
+Write-Host "Next: .\change4.ps1 will be the Orders screen in the admin (list, filters, status, CSV button)." -ForegroundColor Yellow

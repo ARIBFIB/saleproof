@@ -19,6 +19,8 @@ import { registerGuards } from "./http/guard.ts";
 import { downloadsHook } from "./downloads/hook.ts";
 import { downloadRoutes } from "./downloads/routes.ts";
 import type { DownloadStore } from "./downloads/store.ts";
+import { orderRoutes } from "./orders/routes.ts";
+import type { OrderStore } from "./orders/store.ts";
 import type { FileStorage } from "./files/storage.ts";
 import { mediaRoutes } from "./media/routes.ts";
 import type { MediaStore } from "./media/store.ts";
@@ -35,7 +37,22 @@ import { historyRoutes } from "./history/routes.ts";
 import { backupRoutes } from "./backup/routes.ts";
 import { overviewRoutes } from "./overview/routes.ts";
 
-type Deps = { ping: () => Promise<boolean>; store?: AuthStore; admin?: AdminStore; shops?: ShopStore; site?: SiteStore; datasets?: DatasetStore; media?: MediaStore; downloads?: DownloadStore; files?: FileStorage; integrations?: IntegrationStore; secretsKey?: Buffer | null; history?: HistoryStore; publicCacheSeconds?: number };
+type Deps = {
+  ping: () => Promise<boolean>;
+  store?: AuthStore;
+  admin?: AdminStore;
+  shops?: ShopStore;
+  site?: SiteStore;
+  datasets?: DatasetStore;
+  media?: MediaStore;
+  downloads?: DownloadStore;
+  orders?: OrderStore;
+  files?: FileStorage;
+  integrations?: IntegrationStore;
+  secretsKey?: Buffer | null;
+  history?: HistoryStore;
+  publicCacheSeconds?: number;
+};
 
 export async function buildApp(config: Pick<Config, "corsOrigins" | "logLevel">, deps: Deps) {
   const app = Fastify({
@@ -52,7 +69,7 @@ export async function buildApp(config: Pick<Config, "corsOrigins" | "logLevel">,
   const publicCache = createPublicCache({ seconds: deps.publicCacheSeconds ?? 0 });
   app.addHook("onResponse", async (req, reply) => {
     const changes = req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS";
-    if (changes && reply.statusCode < 400 && !req.url.startsWith("/auth/")) publicCache.clear();
+    if (changes && reply.statusCode < 400 && !req.url.startsWith("/auth/") && !req.url.startsWith("/public/")) publicCache.clear();
   });
 
   await app.register(helmet);
@@ -82,6 +99,8 @@ export async function buildApp(config: Pick<Config, "corsOrigins" | "logLevel">,
       await downloadRoutes(app, deps.downloads, deps.files, guards);
       hooks.push(downloadsHook(deps.downloads, deps.files));
     }
+    // Orders and inquiries: the team inbox, and the form every live shop posts to.
+    if (deps.orders) await orderRoutes(app, deps.orders, deps.shops, guards);
     // With a history store, every publish is remembered and can be rolled back.
     const site = deps.site && deps.history ? withHistory(deps.site, deps.history) : deps.site;
     if (site) await siteRoutes(app, site, guards, deps.shops && deps.datasets ? { datasets: deps.datasets, shops: deps.shops } : undefined, hooks);
@@ -100,8 +119,6 @@ export async function buildApp(config: Pick<Config, "corsOrigins" | "logLevel">,
   // Read-only routes for saleproof-client (no sign-in): live shops, published data, live downloads.
 
   await publicApiRoutes(app, { shops: deps.shops, datasets: deps.datasets, downloads: deps.downloads, files: deps.files, site: deps.site, cache: publicCache });
-
-
 
   app.get("/health", async (_req, reply) => {
     const db = await deps.ping();
