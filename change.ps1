@@ -1,23 +1,19 @@
-# change45.ps1 - Media Library thumbnails (Backend + Admin)
+# change47.ps1 - Integrations on the real backend (Admin, api mode)
 #
-# Problem: the Media Library grid loaded every picture at full size (up to 25 MB each, 24 per page).
-# Fix: the server makes a small WebP picture (320 px) on first use and keeps it in memory. The grid asks for that one.
-#      The big picture is only read in the "File details" panel and for Download.
+# Problem: Settings > Integrations still keeps values in the browser (secrets only until the tab closes),
+#          but the API already has GET /integrations, PUT /integrations/:id and DELETE /integrations/:id (Owner only, secrets encrypted).
+# Fix: in NEXT_PUBLIC_AUTH_MODE=api the screen reads and saves on the server. A saved secret is never sent back:
+#      it shows as "Saved", and typing a new value replaces it. Demo mode keeps the old screen.
 #
-# Backend (Backend\saleproof-api):
-#   NEW  src\files\thumb.ts          resizes pictures with the npm package "sharp" (3 at a time, 40 million pixel limit)
-#   NEW  tests\thumb.test.mjs        tests: small WebP, keeps the shape, sign-in needed, 404 / 415, deleted file
-#   EDIT src\media\routes.ts         new route  GET /media/:id/thumb  (+ the thumbnail is forgotten when a file is deleted)
-#   EDIT PROGRESS.md                 one row + one note
-#   npm install sharp                (only if missing)
 # Admin (Frontend\saleproof-admin):
-#   EDIT src\lib\mediaApi.ts         mediaThumbPath()
-#   NEW  tests\mediaThumb.test.mjs
-#   EDIT src\components\MediaLibraryApi.tsx   the grid uses the thumbnail (SVG uses the file itself)
+#   NEW  src\lib\integrationsApi.ts               small pure helpers (what is filled, what changed, request body)
+#   NEW  tests\integrationsApi.test.mjs
+#   NEW  src\components\IntegrationsApi.tsx
+#   EDIT src\components\SettingsHub.tsx           picks the right component by mode
 #
-# Needs change43 and change44 to be applied first.
-# No backup files are created. Safe to run twice. If a file does not look as expected, NOTHING is changed.
-# Run:  powershell -ExecutionPolicy Bypass -File .\change45.ps1
+# Server note: set SECRETS_KEY in Backend\saleproof-api\.env first, or keys and tokens cannot be saved (the screen tells you).
+# No new npm packages. No backup files are created. Safe to run twice. If a file does not look as expected, NOTHING is changed.
+# Run:  powershell -ExecutionPolicy Bypass -File .\change47.ps1
 
 $ErrorActionPreference = 'Stop'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
@@ -34,363 +30,512 @@ function Find-Dir([string]$rel) {
     }
     return $found
 }
-$api = Find-Dir 'Backend\saleproof-api'
 $adm = Find-Dir 'Frontend\saleproof-admin'
-if (-not $api -or -not $adm) { Write-Host 'Could not find Backend\saleproof-api and Frontend\saleproof-admin. Put this script inside the Code2 folder.' -ForegroundColor Red; exit 1 }
-Write-Host ('Backend: ' + $api) -ForegroundColor Cyan
-Write-Host ('Admin:   ' + $adm) -ForegroundColor Cyan
+if (-not $adm) { Write-Host 'Could not find Frontend\saleproof-admin. Put this script inside the Code2 folder.' -ForegroundColor Red; exit 1 }
+Write-Host ('Admin: ' + $adm) -ForegroundColor Cyan
 
-function Read-Lf([string]$path) {
-    $raw = [IO.File]::ReadAllText($path)
-    return @{ text = $raw.Replace("`r`n", "`n"); crlf = $raw.Contains("`r`n") }
+# ---------- checks first (nothing is written until all pass) ----------
+$hub = Join-Path $adm 'src\components\SettingsHub.tsx'
+foreach ($f in @($hub, (Join-Path $adm 'src\lib\integrations.ts'), (Join-Path $adm 'src\lib\queries.ts'), (Join-Path $adm 'src\lib\usersApi.ts'))) {
+    if (-not (Test-Path -LiteralPath $f)) { Write-Host ('Missing file: ' + $f + ' (apply the earlier changes first)') -ForegroundColor Red; exit 1 }
 }
-function Write-Text([string]$path, [string]$text, [bool]$crlf) {
-    if ($crlf) { $text = $text.Replace("`n", "`r`n") }
-    [IO.File]::WriteAllText($path, $text, $utf8)
+$raw = [System.IO.File]::ReadAllText($hub)
+$crlf = $raw.Contains("`r`n")
+$hubText = $raw.Replace("`r`n", "`n")
+$already = $hubText.Contains('IntegrationsApi')
+if (-not $already) {
+    $imp = [regex]::Matches($hubText, '(?m)^import Integrations from "@/components/Integrations";[ \t]*$').Count
+    $use = [regex]::Matches($hubText, '(?m)^([ \t]*)if \(id === "integrations"\) return <Integrations />;[ \t]*$').Count
+    if ($imp -ne 1 -or $use -ne 1) { Write-Host 'SettingsHub.tsx does not look as expected. Nothing changed.' -ForegroundColor Red; exit 1 }
 }
-function Count-Of([string]$text, [string]$part) {
-    return $text.Split([string[]]@($part), [StringSplitOptions]::None).Count - 1
+
+# ---------- NEW src\lib\integrationsApi.ts ----------
+$lib = @'
+// Small pure helpers for Integrations in api mode. No imports, so they can be unit tested with `node --test`.
+// The server never sends a secret back: it only says WHICH secret fields are filled in (secretsSet).
+
+export const INTEGRATIONS_PATH = "/integrations";
+export const INTEGRATIONS_KEY = ["integrations"] as const;
+
+export type ApiEntry = { id: string; enabled: boolean; values: Record<string, string>; secretsSet: string[]; updatedAt: string; updatedBy: string };
+export type ListRes = { items: ApiEntry[]; count: number; canSaveSecrets: boolean };
+// What the screen edits. For a secret field, values holds only what the person typed now (empty = keep the saved secret).
+export type Draft = { enabled: boolean; values: Record<string, string> };
+
+type F = { key: string; label: string; secret?: boolean; optional?: boolean };
+type S = { fields: F[] };
+
+export function integrationPath(id: string): string {
+  return INTEGRATIONS_PATH + "/" + encodeURIComponent(id);
 }
-function Lf([string]$s) { return $s.Replace("`r`n", "`n") }
 
-# ---- 1. new files ----
-$apiFiles = [ordered]@{}
-$apiFiles['src\files\thumb.ts'] = @'
-import { fileTypeFromBuffer } from "file-type";
-import sharp from "sharp";
-import type { FileStorage } from "./storage.ts";
+export function baseDraft(rec?: ApiEntry): Draft {
+  return { enabled: rec?.enabled ?? false, values: { ...(rec?.values ?? {}) } };
+}
 
-// Small pictures for the Media Library grid, so a page of 24 pictures does not load 24 full photos.
-// Made on the first request, then kept in memory (a restart just makes them again). Nothing is written to disk.
-const SIZE = 320;
-const MAX_INPUT_BYTES = 25 * 1024 * 1024;
-const MAX_INPUT_PIXELS = 40_000_000; // refuses "picture bombs" that are small in bytes but huge when opened
-const KEEP = 300; // thumbnails kept in memory (about 10-20 KB each)
-const AT_ONCE = 3; // pictures resized at the same moment, so the server stays free for other visitors
+const typed = (d: Draft, key: string): string => (d.values[key] ?? "").trim();
 
-// Only real pictures. SVG and anything unknown is refused here (the screen shows its own placeholder or the file).
-const PICTURES = ["jpg", "png", "apng", "gif", "webp", "avif"];
+export function isFilled(f: F, d: Draft, rec?: ApiEntry): boolean {
+  if (typed(d, f.key) !== "") return true;
+  return !!f.secret && !!rec?.secretsSet.includes(f.key);
+}
 
-const kept = new Map<string, Buffer>();
-const making = new Map<string, Promise<Buffer | null | "missing">>();
-let running = 0;
-const waiting: Array<() => void> = [];
+export function missingRequired(svc: S, d: Draft, rec?: ApiEntry): string[] {
+  return svc.fields.filter((f) => !f.optional && !isFilled(f, d, rec)).map((f) => f.label);
+}
 
-async function slot<T>(job: () => Promise<T>): Promise<T> {
-  if (running >= AT_ONCE) await new Promise<void>((resolve) => waiting.push(resolve));
-  running += 1;
-  try {
-    return await job();
-  } finally {
-    running -= 1;
-    waiting.shift()?.();
+export function filledCount(svc: S, d: Draft, rec?: ApiEntry): number {
+  return svc.fields.filter((f) => isFilled(f, d, rec)).length;
+}
+
+export function isConfigured(svc: S, d: Draft, rec?: ApiEntry): boolean {
+  return missingRequired(svc, d, rec).length === 0;
+}
+
+export function statusOf(svc: S, d: Draft, rec?: ApiEntry): "Configured" | "Partly filled" | "Not set" {
+  if (isConfigured(svc, d, rec)) return "Configured";
+  return filledCount(svc, d, rec) > 0 ? "Partly filled" : "Not set";
+}
+
+// True when saving would change something on the server.
+export function isChanged(svc: S, d: Draft, rec?: ApiEntry): boolean {
+  const base = baseDraft(rec);
+  if (d.enabled !== base.enabled) return true;
+  for (const f of svc.fields) {
+    if (f.secret) {
+      if (typed(d, f.key) !== "") return true;
+    } else if (typed(d, f.key) !== typed(base, f.key)) return true;
   }
+  return false;
 }
 
-async function readAll(files: FileStorage, id: string): Promise<Buffer | null> {
-  const f = await files.open(id);
-  if (!f) return null;
-  const chunks: Buffer[] = [];
-  let have = 0;
-  try {
-    for await (const c of f.stream) {
-      const b = Buffer.isBuffer(c) ? c : Buffer.from(c as Uint8Array);
-      have += b.length;
-      if (have > MAX_INPUT_BYTES) return Buffer.alloc(0);
-      chunks.push(b);
-    }
-  } finally {
-    f.stream.destroy();
+// True when the draft has a new secret to send.
+export function hasNewSecret(svc: S, d: Draft): boolean {
+  return svc.fields.some((f) => f.secret && typed(d, f.key) !== "");
+}
+
+// PUT /integrations/:id. Normal fields are sent as they are (an empty one is cleared). A secret is sent only when typed,
+// and secretKeys lists every secret field of the service, so the server keeps the saved ones that are not mentioned.
+export function putBody(svc: S, d: Draft): { enabled: boolean; values: Record<string, string>; secretKeys: string[] } {
+  const values: Record<string, string> = {};
+  const secretKeys: string[] = [];
+  for (const f of svc.fields) {
+    const v = typed(d, f.key);
+    if (f.secret) secretKeys.push(f.key);
+    if (v !== "") values[f.key] = v;
   }
-  return Buffer.concat(chunks);
+  return { enabled: d.enabled, values, secretKeys };
+}
+'@
+
+# ---------- NEW tests\integrationsApi.test.mjs ----------
+$test = @'
+import test from "node:test";
+import assert from "node:assert/strict";
+import { INTEGRATIONS_PATH, baseDraft, hasNewSecret, integrationPath, isChanged, missingRequired, putBody, statusOf } from "../src/lib/integrationsApi.ts";
+import { SERVICES } from "../src/lib/integrations.ts";
+
+const stripe = SERVICES.find((s) => s.id === "stripe");
+const rec = { id: "stripe", enabled: true, values: { mode: "test", publishable: "pk_test_1" }, secretsSet: ["secret"], updatedAt: "2026-12-20T10:00:00Z", updatedBy: "a@b.c" };
+
+test("paths match the backend routes", () => {
+  assert.equal(INTEGRATIONS_PATH, "/integrations");
+  assert.equal(integrationPath("google-login"), "/integrations/google-login");
+});
+
+test("a saved secret counts as filled even though the screen never sees it", () => {
+  assert.deepEqual(missingRequired(stripe, baseDraft(rec), rec), []);
+  assert.equal(statusOf(stripe, baseDraft(rec), rec), "Configured");
+  assert.deepEqual(missingRequired(stripe, baseDraft(), undefined), ["Mode", "Publishable key", "Secret key"]);
+  assert.equal(statusOf(stripe, baseDraft(), undefined), "Not set");
+  assert.equal(statusOf(stripe, { enabled: false, values: { mode: "test" } }, undefined), "Partly filled");
+});
+
+test("isChanged: nothing typed means no change, a typed secret or other value does", () => {
+  assert.equal(isChanged(stripe, baseDraft(rec), rec), false);
+  assert.equal(isChanged(stripe, { ...baseDraft(rec), enabled: false }, rec), true);
+  assert.equal(isChanged(stripe, { enabled: true, values: { ...rec.values, publishable: "pk_test_2" } }, rec), true);
+  assert.equal(isChanged(stripe, { enabled: true, values: { ...rec.values, secret: "sk_test_9" } }, rec), true);
+  assert.equal(isChanged(stripe, { enabled: true, values: { ...rec.values, secret: "   " } }, rec), false);
+});
+
+test("putBody sends a secret only when typed and always lists the secret fields", () => {
+  const keep = putBody(stripe, baseDraft(rec));
+  assert.deepEqual(keep, { enabled: true, values: { mode: "test", publishable: "pk_test_1" }, secretKeys: ["secret", "webhook"] });
+  const next = putBody(stripe, { enabled: true, values: { ...rec.values, secret: " sk_new " } });
+  assert.equal(next.values.secret, "sk_new");
+  assert.equal(hasNewSecret(stripe, baseDraft(rec)), false);
+  assert.equal(hasNewSecret(stripe, { enabled: true, values: { secret: "x" } }), true);
+});
+'@
+
+# ---------- NEW src\components\IntegrationsApi.tsx ----------
+$comp = @'
+"use client";
+
+// Integrations on the real backend (NEXT_PUBLIC_AUTH_MODE=api). Same look as Integrations (demo mode), but the values are
+// read from /integrations and saved with PUT /integrations/:id. The server encrypts secret fields and never sends them back:
+// a saved secret shows as "Saved" and is replaced only when a new value is typed.
+
+import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import Icon from "@/components/Icon";
+import MiniStat from "@/components/MiniStat";
+import { api } from "@/lib/api";
+import { CATEGORIES, SERVICES, type Field, type Service } from "@/lib/integrations";
+import {
+  INTEGRATIONS_KEY,
+  INTEGRATIONS_PATH,
+  baseDraft,
+  hasNewSecret,
+  integrationPath,
+  isChanged,
+  isConfigured,
+  filledCount,
+  missingRequired,
+  putBody,
+  statusOf,
+  type ApiEntry,
+  type Draft,
+  type ListRes,
+} from "@/lib/integrationsApi";
+import { useRole } from "@/lib/permissions";
+import { useApiQuery } from "@/lib/queries";
+import { errorText } from "@/lib/usersApi";
+
+function dayLabel(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 }
 
-async function build(files: FileStorage, id: string): Promise<Buffer | null | "missing"> {
-  const input = await readAll(files, id);
-  if (!input) return "missing";
-  if (input.length === 0) return null;
-  const found = await fileTypeFromBuffer(input);
-  if (!found || !PICTURES.includes(found.ext)) return null;
-  try {
-    return await slot(() =>
-      sharp(input, { limitInputPixels: MAX_INPUT_PIXELS, failOn: "error" })
-        .rotate() // follow the camera's "which way is up"
-        .resize({ width: SIZE, height: SIZE, fit: "inside", withoutEnlargement: true })
-        .webp({ quality: 72 })
-        .toBuffer(),
+export default function IntegrationsApi() {
+  const qc = useQueryClient();
+  const canEdit = useRole() === "Owner";
+  const list = useApiQuery<ListRes>(INTEGRATIONS_KEY, INTEGRATIONS_PATH, { staleTime: 0 });
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [shown, setShown] = useState<Record<string, boolean>>({});
+  const [query, setQuery] = useState("");
+  const [cat, setCat] = useState("All");
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [askClear, setAskClear] = useState("");
+
+  if (list.isPending) return <div className="card muted" aria-busy="true">Loading integrations...</div>;
+  if (list.isError || !list.data) {
+    return (
+      <div className="card">
+        <span role="alert" className="form-error">{errorText(list.error, "Could not load the integrations.")}</span>{" "}
+        <button type="button" className="btn" onClick={() => list.refetch()}>Try again</button>
+      </div>
     );
-  } catch {
-    return null; // a broken or too big picture
   }
-}
 
-// Returns the thumbnail (WebP), null when the file is not a picture that can be resized, "missing" when there is no file.
-export async function makeThumb(files: FileStorage, id: string): Promise<Buffer | null | "missing"> {
-  const have = kept.get(id);
-  if (have) return have;
-  let job = making.get(id);
-  if (!job) {
-    // Visitors asking for the same picture at the same moment share one job.
-    job = build(files, id)
-      .then((out) => {
-        if (out && out !== "missing") {
-          kept.set(id, out);
-          if (kept.size > KEEP) kept.delete(kept.keys().next().value as string);
-        }
-        return out;
-      })
-      .finally(() => making.delete(id));
-    making.set(id, job);
+  const recs = new Map<string, ApiEntry>(list.data.items.map((r) => [r.id, r]));
+  const canSaveSecrets = list.data.canSaveSecrets;
+  const draftOf = (id: string): Draft => drafts[id] ?? baseDraft(recs.get(id));
+  const changedIds = SERVICES.filter((s) => drafts[s.id] && isChanged(s, drafts[s.id], recs.get(s.id))).map((s) => s.id);
+  const configured = SERVICES.filter((s) => recs.has(s.id) && isConfigured(s, baseDraft(recs.get(s.id)), recs.get(s.id))).length;
+  const enabledCount = SERVICES.filter((s) => recs.get(s.id)?.enabled).length;
+
+  function edit(id: string, fn: (d: Draft) => Draft) {
+    setDrafts((all) => ({ ...all, [id]: fn(all[id] ?? baseDraft(recs.get(id))) }));
+    setMsg("");
+    setErr("");
   }
-  return job;
-}
+  const setValue = (id: string, key: string, val: string) => edit(id, (d) => ({ ...d, values: { ...d.values, [key]: val } }));
+  const setEnabled = (id: string, on: boolean) => edit(id, (d) => ({ ...d, enabled: on }));
 
-export function forgetThumb(id: string): void {
-  kept.delete(id);
-}
-'@
-$apiFiles['tests\thumb.test.mjs'] = @'
-import test from "node:test";
-import assert from "node:assert/strict";
-import sharp from "sharp";
-import { buildApp } from "../src/app.ts";
-import { sha } from "../src/auth/session.ts";
-import { memoryStore, owner } from "./helpers/memoryStore.mjs";
-import { memoryDownloads, memoryFiles, memoryMedia } from "./helpers/fileMemory.mjs";
+  function discard(ids: string[]) {
+    setDrafts((all) => {
+      const next = { ...all };
+      for (const id of ids) delete next[id];
+      return next;
+    });
+    setMsg("");
+    setErr("");
+  }
 
-async function setup() {
-  const hash = (await owner()).passwordHash;
-  const mem = await memoryStore([
-    await owner({ id: "b".repeat(24), role: "Editor", email: "ed@x.com" }),
-    { id: "c".repeat(24), email: "vw@x.com", name: "Vw", role: "Viewer", passwordHash: hash },
-  ]);
-  const fm = memoryFiles();
-  const md = memoryMedia();
-  const app = await buildApp({ corsOrigins: [], logLevel: "silent" }, { ping: async () => true, store: mem.store, admin: mem.store, media: md.store, downloads: memoryDownloads().store, files: fm.store });
-  const as = (id) => {
-    const token = "t-" + id[0].repeat(30);
-    mem.sessions.set(sha(token), { userId: id, expiresAt: new Date(Date.now() + 60000) });
-    return { authorization: "Bearer " + token };
-  };
-  const editor = as("b".repeat(24));
-  const viewer = as("c".repeat(24));
-  const up = async (name, body, type = "image/png") => {
-    const r = await app.inject({ method: "POST", url: "/media", headers: { ...editor, "content-type": "application/octet-stream", "x-file-name": encodeURIComponent(name), "x-file-type": type }, payload: body });
-    return r;
-  };
-  const thumb = (id, h = viewer) => app.inject({ method: "GET", url: "/media/" + id + "/thumb", headers: h });
-  return { app, fm, up, thumb };
-}
-
-// A real 1000 x 600 picture, made on the spot.
-const big = (fmt) => sharp({ create: { width: 1000, height: 600, channels: 3, background: { r: 200, g: 60, b: 60 } } })[fmt]().toBuffer();
-
-test("thumb: a big picture comes back small, as WebP, with cache headers", async () => {
-  const { app, up, thumb } = await setup();
-  const png = await big("png");
-  const id = (await up("big.png", png)).json().media.id;
-  const r = await thumb(id);
-  assert.equal(r.statusCode, 200);
-  assert.equal(r.headers["content-type"], "image/webp");
-  assert.match(r.headers["cache-control"], /private/);
-  const meta = await sharp(r.rawPayload).metadata();
-  assert.equal(meta.format, "webp");
-  assert.ok(meta.width <= 320 && meta.height <= 320, "fits in 320 x 320");
-  assert.equal(meta.width, 320);
-  assert.equal(meta.height, 192, "keeps the shape");
-  assert.ok(r.rawPayload.length < png.length, "smaller than the original");
-  const again = await thumb(id);
-  assert.deepEqual(again.rawPayload, r.rawPayload, "same answer the second time");
-  const jpg = (await up("photo.jpg", await big("jpeg"), "image/jpeg")).json().media.id;
-  assert.equal((await thumb(jpg)).statusCode, 200);
-  await app.close();
-});
-
-test("thumb: sign-in needed, unknown id is 404, other kinds and broken pictures are 415", async () => {
-  const { app, up, thumb } = await setup();
-  const id = (await up("a.png", await big("png"))).json().media.id;
-  assert.equal((await thumb(id, {})).statusCode, 401);
-  assert.equal((await thumb("e".repeat(24))).statusCode, 404);
-  assert.equal((await thumb("not-an-id")).statusCode, 400);
-  const pdf = (await up("doc.pdf", Buffer.from("%PDF-1.4 hello"), "application/pdf")).json().media.id;
-  assert.equal((await thumb(pdf)).statusCode, 415, "not a picture");
-  const svg = (await up("logo.svg", Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'), "image/svg+xml")).json().media.id;
-  assert.equal((await thumb(svg)).statusCode, 415, "svg is shown as the file itself");
-  const broken = (await up("broken.png", Buffer.from("not really a picture"))).json().media.id;
-  assert.equal((await thumb(broken)).statusCode, 415, "cannot be opened");
-  await app.close();
-});
-
-test("thumb: a deleted picture has no thumbnail any more", async () => {
-  const { app, up, thumb } = await setup();
-  const id = (await up("gone.png", await big("png"))).json().media.id;
-  assert.equal((await thumb(id)).statusCode, 200);
-  const del = await app.inject({ method: "DELETE", url: "/media/" + id, headers: { authorization: "Bearer t-" + "b".repeat(30) } });
-  assert.equal(del.statusCode, 204);
-  assert.equal((await thumb(id)).statusCode, 404);
-  await app.close();
-});
-'@
-$admFiles = [ordered]@{}
-$admFiles['tests\mediaThumb.test.mjs'] = @'
-import test from "node:test";
-import assert from "node:assert/strict";
-import { mediaThumbPath } from "../src/lib/mediaApi.ts";
-
-test("mediaThumbPath uses the small picture, but the file itself for SVG", () => {
-  assert.equal(mediaThumbPath({ id: "abc", name: "a.png", type: "image/png" }), "/media/abc/thumb");
-  assert.equal(mediaThumbPath({ id: "abc", name: "a.JPG", type: "image/jpeg" }), "/media/abc/thumb");
-  assert.equal(mediaThumbPath({ id: "abc", name: "logo.svg", type: "image/svg+xml" }), "/media/abc/file");
-  assert.equal(mediaThumbPath({ id: "abc", name: "LOGO.SVG", type: "application/octet-stream" }), "/media/abc/file");
-  assert.equal(mediaThumbPath({ id: "abc", name: "x", type: "image/svg+xml" }), "/media/abc/file");
-});
-'@
-$admAppend = @'
-// The small picture for the grid (see GET /media/:id/thumb). SVG has no thumbnail: it is small, so the file itself is used.
-export function mediaThumbPath(m: { id: string; name: string; type?: string }): string {
-  const svg = m.type === "image/svg+xml" || m.name.toLowerCase().endsWith(".svg");
-  return svg ? mediaFilePath(m.id) : "/media/" + m.id + "/thumb";
-}
-'@
-
-# ---- 2. edits: each old text is a single line and must be found exactly once ----
-$apiEdits = @(
-    @{ find = 'import { checkContent } from "../files/sniff.ts";'; put = 'import { checkContent } from "../files/sniff.ts";
-import { forgetThumb, makeThumb } from "../files/thumb.ts";' },
-    @{ find = 'app.patch<{ Params: { id: string }; Body: { name: string } }>('; put = '// A small picture (320 px, WebP) for the grid. SVG, other kinds and broken pictures answer 415: the screen then shows
-  // its own placeholder, or the file itself for SVG.
-  app.get<{ Params: { id: string } }>("/media/:id/thumb", { preValidation: guards.signedIn, schema: { params: idParams } }, async (req, reply) => {
-    const m = await media.findMedia(req.params.id);
-    if (!m) return reply.status(404).send({ error: "File not found." });
-    if (m.kind !== "image") return reply.status(415).send({ error: "No preview for this kind of file." });
-    const out = await makeThumb(files, m.id);
-    if (out === "missing") return reply.status(404).send({ error: "File not found." });
-    if (!out) return reply.status(415).send({ error: "No preview for this picture." });
-    return reply
-      .header("content-type", "image/webp")
-      .header("content-length", out.length)
-      .header("cache-control", "private, max-age=86400")
-      .header("content-security-policy", "sandbox; default-src ''none''")
-      .send(out);
-  });
-
-  app.patch<{ Params: { id: string }; Body: { name: string } }>(' },
-    @{ find = 'await files.remove(req.params.id);'; put = 'await files.remove(req.params.id);
-    forgetThumb(req.params.id);' }
-)
-
-$admEdits = @(
-    @{ find = 'import { MEDIA_PAGE_SIZE, mediaFilePath, mediaKeys, mediaPath, mediaUploadHeaders, uploadProblem, type MediaTab } from "@/lib/mediaApi";'; put = 'import { MEDIA_PAGE_SIZE, mediaFilePath, mediaKeys, mediaPath, mediaThumbPath, mediaUploadHeaders, uploadProblem, type MediaTab } from "@/lib/mediaApi";' },
-    @{ find = 'function useFileUrl(id: string, on: boolean): string | null {'; put = 'function useFileUrl(path: string, on: boolean): string | null {' },
-    @{ find = 'apiBlob(mediaFilePath(id))'; put = 'apiBlob(path)' },
-    @{ find = '}, [id, on]);'; put = '}, [path, on]);' },
-    @{ find = 'function Thumb({ m }: { m: Media }) {'; put = 'function Thumb({ m, full = false }: { m: Media; full?: boolean }) {' },
-    @{ find = 'const url = useFileUrl(m.id, m.kind === "image");'; put = 'const url = useFileUrl(full ? mediaFilePath(m.id) : mediaThumbPath(m), m.kind === "image");' },
-    @{ find = '<Thumb key={current.id} m={current} />'; put = '<Thumb key={current.id} m={current} full />' }
-)
-
-$progRow = '| 5 | Media Library thumbnails: GET /media/:id/thumb gives a small WebP picture (320 px) for the grid, made on first use and kept in memory | Done | change45 |'
-$progNote = '- Thumbnails use the package sharp (a program part is installed with it; npm does this by itself). SVG and broken pictures have none (415). They are kept in memory only (300 pictures), so a restart makes them again.'
-
-$routesPath = Join-Path $api 'src\media\routes.ts'
-$progPath   = Join-Path $api 'PROGRESS.md'
-$apiLibPath = Join-Path $adm 'src\lib\mediaApi.ts'
-$compPath   = Join-Path $adm 'src\components\MediaLibraryApi.tsx'
-foreach ($p in @($routesPath, $progPath, $apiLibPath, $compPath)) {
-    if (-not (Test-Path -LiteralPath $p)) { Write-Host ('Missing file: ' + $p + '  (apply change43 and change44 first)') -ForegroundColor Red; exit 1 }
-}
-
-# Checks all pairs on a text. Returns the new text, or $null (and says why) when a line is not found exactly once.
-function Apply-Pairs([string]$label, [string]$text, $pairs) {
-    $out = $text
-    foreach ($p in $pairs) {
-        $n = Count-Of $out (Lf $p.find)
-        if ($n -ne 1) {
-            Write-Host ($label + ' does not look as expected. NOTHING was changed.') -ForegroundColor Red
-            Write-Host ('  this line was found ' + $n + ' time(s) (need 1):') -ForegroundColor Yellow
-            Write-Host ('    ' + ((Lf $p.find) -split "`n")[0]) -ForegroundColor Yellow
-            return $null
-        }
-        $out = $out.Replace((Lf $p.find), (Lf $p.put))
+  async function commit(ids: string[]) {
+    setBusy(true);
+    setMsg("");
+    setErr("");
+    const problems: string[] = [];
+    let saved = 0;
+    for (const id of ids) {
+      const d = drafts[id];
+      const svc = SERVICES.find((x) => x.id === id);
+      if (!d || !svc) continue;
+      const missing = missingRequired(svc, d, recs.get(id));
+      if (d.enabled && missing.length > 0) {
+        problems.push(svc.name + " needs: " + missing.join(", "));
+        continue;
+      }
+      if (!canSaveSecrets && hasNewSecret(svc, d)) {
+        problems.push(svc.name + ": secrets cannot be saved yet because SECRETS_KEY is not set on the server");
+        continue;
+      }
+      try {
+        await api<ApiEntry>(integrationPath(id), { method: "PUT", body: JSON.stringify(putBody(svc, d)) });
+        setDrafts((all) => {
+          const next = { ...all };
+          delete next[id];
+          return next;
+        });
+        saved += 1;
+      } catch (e) {
+        problems.push(svc.name + ": " + errorText(e, "could not be saved"));
+      }
     }
-    return $out
-}
+    await qc.invalidateQueries({ queryKey: INTEGRATIONS_KEY });
+    const parts: string[] = [];
+    if (saved > 0) parts.push(saved + (saved === 1 ? " service saved." : " services saved."));
+    if (problems.length > 0) setErr("Not saved: " + problems.join("; ") + ".");
+    setMsg(parts.join(" "));
+    setBusy(false);
+  }
 
-$routes = Read-Lf $routesPath
-$routesDone = $routes.text.Contains('makeThumb')
-$routesNew = $routes.text
-if (-not $routesDone) { $routesNew = Apply-Pairs 'src\media\routes.ts' $routes.text $apiEdits; if ($null -eq $routesNew) { exit 1 } }
-
-$comp = Read-Lf $compPath
-$compDone = $comp.text.Contains('mediaThumbPath')
-$compNew = $comp.text
-if (-not $compDone) { $compNew = Apply-Pairs 'MediaLibraryApi.tsx' $comp.text $admEdits; if ($null -eq $compNew) { exit 1 } }
-
-$lib = Read-Lf $apiLibPath
-$libDone = $lib.text.Contains('mediaThumbPath')
-$libNew = $lib.text
-if (-not $libDone) { $libNew = $lib.text.TrimEnd("`n") + "`n`n" + (Lf $admAppend).Trim("`n") + "`n" }
-
-$prog = Read-Lf $progPath
-$progDone = $prog.text.Contains('change45')
-$progNew = $prog.text
-$progOk = $true
-if (-not $progDone) {
-    # The table in PROGRESS.md may have been re-aligned by prettier (extra spaces), so the row is found with a pattern.
-    $rowMatch = [regex]::Matches($progNew, '(?m)^\|\s*9\s*\|\s*Forgot-password by email')
-    $noteAnchor = 'Tests: npm run check (typecheck + unit tests'
-    if ($rowMatch.Count -eq 1 -and (Count-Of $progNew $noteAnchor) -eq 1) {
-        $progNew = $progNew.Insert($rowMatch[0].Index, $progRow + "`n")
-        $progNew = $progNew.Replace($noteAnchor, $progNote + "`n`n" + $noteAnchor)
-    } else {
-        $progOk = $false
-        Write-Host 'PROGRESS.md has a different layout, so it will not be updated. Nothing else is affected.' -ForegroundColor Yellow
+  async function clearService(id: string) {
+    setAskClear("");
+    setBusy(true);
+    setMsg("");
+    setErr("");
+    try {
+      if (recs.has(id)) await api<void>(integrationPath(id), { method: "DELETE" });
+      discard([id]);
+      await qc.invalidateQueries({ queryKey: INTEGRATIONS_KEY });
+      setMsg("Cleared. The saved values were removed.");
+    } catch (e) {
+      setErr(errorText(e, "Could not clear this service."));
     }
+    setBusy(false);
+  }
+
+  const q = query.trim().toLowerCase();
+  const matches = (s: Service) => (cat === "All" || s.cat === cat) && (!q || (s.name + " " + s.desc + " " + s.cat).toLowerCase().includes(q));
+
+  function control(svc: Service, f: Field, d: Draft) {
+    const id = "int-" + svc.id + "-" + f.key;
+    const val = d.values[f.key] ?? "";
+    const isSet = !!f.secret && !!recs.get(svc.id)?.secretsSet.includes(f.key);
+    const rk = svc.id + "." + f.key;
+    const revealed = !!shown[rk];
+    const flip = () => setShown((s) => ({ ...s, [rk]: !s[rk] }));
+    const onText = (ev: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setValue(svc.id, f.key, ev.target.value);
+    const place = isSet ? "Saved. Type a new value to replace it." : f.place;
+    const eye =
+      f.secret && val !== "" ? (
+        <button type="button" className="int-eye" onClick={flip} aria-label={(revealed ? "Hide " : "Show ") + f.label}>
+          <Icon name={revealed ? "eyeOff" : "eye"} size={18} />
+        </button>
+      ) : null;
+
+    if (f.kind === "select") {
+      return (
+        <select id={id} className="select-input" value={val} disabled={!canEdit} onChange={(ev) => setValue(svc.id, f.key, ev.target.value)}>
+          <option value="">Choose...</option>
+          {(f.options ?? []).map((o) => (
+            <option key={o} value={o}>{o}</option>
+          ))}
+        </select>
+      );
+    }
+    if (f.kind === "area") {
+      return (
+        <div className="int-input">
+          <textarea id={id} rows={4} value={val} placeholder={place} disabled={!canEdit} spellCheck={false} onChange={onText} />
+        </div>
+      );
+    }
+    return (
+      <div className="int-input">
+        <input
+          id={id}
+          name={id}
+          type={f.secret && !revealed ? "password" : "text"}
+          value={val}
+          placeholder={place}
+          disabled={!canEdit}
+          autoComplete={f.secret ? "new-password" : "off"}
+          spellCheck={false}
+          onChange={onText}
+        />
+        {eye}
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <div className="berry-top">
+        <div className="stat-card stat-purple">
+          <span className="stat-icon"><Icon name="key" size={22} /></span>
+          <div className="stat-value">{configured}<span className="stat-of"> / {SERVICES.length}</span></div>
+          <div className="stat-label">Services configured</div>
+        </div>
+        <MiniStat label="Turned on" value={String(enabledCount)} icon="toggle" variant="plain" tone="light" />
+        <MiniStat label="Unsaved changes" value={String(changedIds.length)} icon="clock" variant="plain" tone="dark" />
+      </div>
+
+      <div className="card" style={{ marginTop: 16 }}>
+        <div className="content-toolbar" style={{ marginBottom: 0 }}>
+          <label className="search content-search">
+            <Icon name="search" size={18} />
+            <input type="search" placeholder="Search services..." value={query} onChange={(ev) => setQuery(ev.target.value)} />
+          </label>
+          <select className="select-input select-sm" value={cat} onChange={(ev) => setCat(ev.target.value)} aria-label="Category">
+            <option value="All">All categories</option>
+            {CATEGORIES.map((c) => (
+              <option key={c.key} value={c.key}>{c.key}</option>
+            ))}
+          </select>
+          <div className="spacer" />
+          <button type="button" className="btn" disabled={changedIds.length === 0 || busy} onClick={() => discard(changedIds)}>Discard</button>
+          <button type="button" className="btn btn-primary" disabled={changedIds.length === 0 || !canEdit || busy} onClick={() => void commit(changedIds)}>
+            <Icon name="check" size={18} /> {busy ? "Saving..." : "Save all"}
+          </button>
+        </div>
+        <p className="muted notice" style={{ margin: "12px 0 0" }}>
+          Saved on the server. Keys and tokens are encrypted there and are never shown again: a saved secret shows as &quot;Saved&quot;, and typing a new value replaces it.
+          Nothing here is added to the client site.
+        </p>
+        {!canSaveSecrets ? (
+          <p role="alert" className="form-error" style={{ margin: "8px 0 0" }}>
+            SECRETS_KEY is not set on the server, so keys and tokens cannot be saved yet. Other fields work.
+          </p>
+        ) : null}
+        {!canEdit ? <p className="muted notice" style={{ margin: "8px 0 0" }}>Only Owners can change integrations.</p> : null}
+        {err ? <p role="alert" className="form-error" style={{ margin: "8px 0 0" }}>{err}</p> : null}
+        {msg ? <p role="status" className="muted notice" style={{ margin: "8px 0 0" }}>{msg}</p> : null}
+      </div>
+
+      <div className="int-groups">
+        {CATEGORIES.map((c) => {
+          const items = SERVICES.filter((s) => s.cat === c.key && matches(s));
+          if (items.length === 0) return null;
+          return (
+            <div key={c.key} className="card">
+              <div className="card-head">
+                <div className="feat-head">
+                  <span className="card-icon" style={{ marginBottom: 0 }}><Icon name={c.icon} size={22} /></span>
+                  <div>
+                    <h3>{c.key}</h3>
+                    <span className="muted">{c.desc}</span>
+                  </div>
+                </div>
+              </div>
+              <ul className="int-list">
+                {items.map((svc) => {
+                  const rec = recs.get(svc.id);
+                  const d = draftOf(svc.id);
+                  const isOpen = !!open[svc.id];
+                  const changed = !!drafts[svc.id] && isChanged(svc, drafts[svc.id], rec);
+                  const status = statusOf(svc, d, rec);
+                  const badge = status === "Configured" ? "badge-published" : filledCount(svc, d, rec) > 0 ? "badge-review" : "badge-muted";
+                  const savedAt = rec?.updatedAt ? dayLabel(rec.updatedAt) : "";
+                  return (
+                    <li key={svc.id} className="int-row">
+                      <div className="int-head">
+                        <button type="button" className="int-toggle" aria-expanded={isOpen} onClick={() => setOpen((o) => ({ ...o, [svc.id]: !o[svc.id] }))}>
+                          <span className={"int-chev" + (isOpen ? " open" : "")}><Icon name="chevron" size={18} /></span>
+                          <span className="feat-text">
+                            <strong>{svc.name}</strong>
+                            <span className="muted">{svc.desc}</span>
+                          </span>
+                        </button>
+                        {changed ? <span className="badge badge-draft">Unsaved</span> : null}
+                        <span className={"badge " + badge}>{status}</span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={d.enabled}
+                          aria-label={"Turn " + svc.name + " on or off"}
+                          className={"switch" + (d.enabled ? " on" : "")}
+                          disabled={!canEdit}
+                          onClick={() => setEnabled(svc.id, !d.enabled)}
+                        >
+                          <span className="knob" />
+                        </button>
+                      </div>
+
+                      {isOpen ? (
+                        <div className="int-body">
+                          {svc.note ? <p className="muted int-note">{svc.note}</p> : null}
+                          <div className="form-grid">
+                            {svc.fields.map((f) => (
+                              <div key={f.key} className="field">
+                                <label htmlFor={"int-" + svc.id + "-" + f.key}>
+                                  {f.label}
+                                  {f.optional ? <span className="muted"> (optional)</span> : null}
+                                </label>
+                                {control(svc, f, d)}
+                              </div>
+                            ))}
+                          </div>
+                          <div className="int-foot">
+                            {svc.link ? <a className="muted" href={svc.link} target="_blank" rel="noreferrer">Open provider page</a> : null}
+                            <div className="spacer" />
+                            {savedAt ? <span className="muted">Saved {savedAt}</span> : null}
+                            {askClear === svc.id ? (
+                              <>
+                                <button type="button" className="btn btn-danger" disabled={busy} onClick={() => void clearService(svc.id)}>Yes, remove saved values</button>
+                                <button type="button" className="btn" autoFocus onClick={() => setAskClear("")}>Cancel</button>
+                              </>
+                            ) : (
+                              <button type="button" className="btn btn-danger" disabled={!canEdit || busy || !rec} onClick={() => setAskClear(svc.id)}>Clear</button>
+                            )}
+                            <button type="button" className="btn" disabled={!changed || busy} onClick={() => discard([svc.id])}>Discard</button>
+                            <button type="button" className="btn btn-primary" disabled={!changed || !canEdit || busy} onClick={() => void commit([svc.id])}>
+                              <Icon name="check" size={18} /> Save
+                            </button>
+                          </div>
+                        </div>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          );
+        })}
+      </div>
+      {SERVICES.every((s) => !matches(s)) ? <p className="muted empty">No services match.</p> : null}
+    </>
+  );
+}
+'@
+
+# ---------- write everything ----------
+function Put([string]$path, [string]$text) {
+    $dir = Split-Path -Parent $path
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
+    [System.IO.File]::WriteAllText($path, $text.Replace("`r`n", "`n"), $utf8)
+    Write-Host ('  wrote ' + $path.Substring($adm.Length + 1)) -ForegroundColor Green
+}
+Put (Join-Path $adm 'src\lib\integrationsApi.ts') $lib
+Put (Join-Path $adm 'tests\integrationsApi.test.mjs') $test
+Put (Join-Path $adm 'src\components\IntegrationsApi.tsx') $comp
+
+if (-not $already) {
+    $hubText = [regex]::Replace($hubText, '(?m)^import Integrations from "@/components/Integrations";[ \t]*$',
+        "import Integrations from `"@/components/Integrations`";`nimport IntegrationsApi from `"@/components/IntegrationsApi`";")
+    $hubText = [regex]::Replace($hubText, '(?m)^([ \t]*)if \(id === "integrations"\) return <Integrations />;[ \t]*$',
+        '$1if (id === "integrations") return process.env.NEXT_PUBLIC_AUTH_MODE === "api" ? <IntegrationsApi /> : <Integrations />;')
+    if ($crlf) { $hubText = $hubText.Replace("`n", "`r`n") }
+    [System.IO.File]::WriteAllText($hub, $hubText, $utf8)
+    Write-Host '  edited src\components\SettingsHub.tsx' -ForegroundColor Green
+} else {
+    Write-Host '  SettingsHub.tsx already updated' -ForegroundColor Yellow
 }
 
-# ---- 3. write ----
-foreach ($rel in $apiFiles.Keys) {
-    $t = Join-Path $api $rel
-    $dir = Split-Path -Parent $t
-    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
-    Write-Text $t ((Lf $apiFiles[$rel]) + "`n") $false
-    Write-Host ('  wrote api   ' + $rel) -ForegroundColor Green
-}
-foreach ($rel in $admFiles.Keys) {
-    $t = Join-Path $adm $rel
-    $dir = Split-Path -Parent $t
-    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
-    Write-Text $t ((Lf $admFiles[$rel]) + "`n") $false
-    Write-Host ('  wrote admin ' + $rel) -ForegroundColor Green
-}
-if (-not $routesDone) { Write-Text $routesPath $routesNew $routes.crlf; Write-Host '  edited api   src\media\routes.ts' -ForegroundColor Green } else { Write-Host '  api routes.ts already changed' -ForegroundColor Yellow }
-if (-not $progDone -and $progOk) { Write-Text $progPath $progNew $prog.crlf; Write-Host '  edited api   PROGRESS.md' -ForegroundColor Green }
-if (-not $libDone)    { Write-Text $apiLibPath $libNew $lib.crlf; Write-Host '  edited admin src\lib\mediaApi.ts' -ForegroundColor Green } else { Write-Host '  admin mediaApi.ts already changed' -ForegroundColor Yellow }
-if (-not $compDone)   { Write-Text $compPath $compNew $comp.crlf; Write-Host '  edited admin src\components\MediaLibraryApi.tsx' -ForegroundColor Green } else { Write-Host '  admin MediaLibraryApi.tsx already changed' -ForegroundColor Yellow }
-
-# ---- 4. package + checks ----
-Push-Location $api
-try {
-    $pkg = [IO.File]::ReadAllText((Join-Path $api 'package.json'))
-    if ($pkg -notmatch '"sharp"') {
-        Write-Host "`nInstalling sharp (picture resizer) ..." -ForegroundColor Cyan
-        & npm install sharp
-        if ($LASTEXITCODE -ne 0) { throw 'npm install sharp failed' }
-    } else { Write-Host '  sharp is already in package.json' -ForegroundColor Yellow }
-    Write-Host "`nBackend: npm run check ..." -ForegroundColor Cyan
-    & npm run check
-    if ($LASTEXITCODE -ne 0) { throw 'backend npm run check failed' }
-}
-finally { Pop-Location }
+# ---------- verify ----------
 Push-Location $adm
 try {
-    Write-Host "`nAdmin: typecheck and tests ..." -ForegroundColor Cyan
-    & npm run typecheck
-    if ($LASTEXITCODE -ne 0) { throw 'admin typecheck failed' }
-    & npm test
-    if ($LASTEXITCODE -ne 0) { throw 'admin tests failed' }
-}
-finally { Pop-Location }
-
-Write-Host "`nDone. The Media Library grid now loads small pictures." -ForegroundColor Green
-Write-Host 'Restart saleproof-api (npm run dev) so the new route is loaded, then open /media-library in the admin.' -ForegroundColor Cyan
+    Write-Host 'Running typecheck and tests...' -ForegroundColor Cyan
+    npm run typecheck
+    if ($LASTEXITCODE -ne 0) { throw 'typecheck failed' }
+    npm test
+    if ($LASTEXITCODE -ne 0) { throw 'tests failed' }
+    Write-Host 'change47 done. Set NEXT_PUBLIC_AUTH_MODE=api, sign in as Owner, open Settings > Integrations.' -ForegroundColor Green
+} finally { Pop-Location }

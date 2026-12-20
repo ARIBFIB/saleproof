@@ -3,11 +3,13 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import AdminUsers from "@/components/AdminUsers";
 import BackupRestore from "@/components/BackupRestore";
+import BackupRestoreApi from "@/components/BackupRestoreApi";
 import ChangePassword from "@/components/ChangePassword";
 import ExportSiteData from "@/components/ExportSiteData";
 import FeatureToggles from "@/components/FeatureToggles";
 import FeatureTogglesApi from "@/components/FeatureTogglesApi";
 import Integrations from "@/components/Integrations";
+import IntegrationsApi from "@/components/IntegrationsApi";
 import PageAccess from "@/components/PageAccess";
 import SettingsModules from "@/components/SettingsModules";
 import { canOpen, useRole, type AppRole } from "@/lib/permissions";
@@ -16,33 +18,45 @@ type TabId = "tools" | "features" | "team" | "integrations" | "backup" | "accoun
 
 // "path" is the page this tab used to live on. It decides who may see the tab.
 const TABS: { id: TabId; label: string; desc: string; path: string }[] = [
-  { id: "tools", label: "Tools", desc: "Turn extra admin tools on or off. Tools that are off disappear from the sidebar and your data is kept.", path: "/settings" },
-  { id: "features", label: "Client features", desc: "Turn features on or off on the client site. Changes are saved as a draft until you publish.", path: "/feature-toggles" },
+  {
+    id: "tools",
+    label: "Tools",
+    desc: "Turn extra admin tools on or off. Tools that are off disappear from the sidebar and your data is kept.",
+    path: "/settings",
+  },
+  {
+    id: "features",
+    label: "Client features",
+    desc: "Turn features on or off on the client site. Changes are saved as a draft until you publish.",
+    path: "/feature-toggles",
+  },
   { id: "team", label: "Team & access", desc: "Manage admin accounts, roles and which pages each role can open.", path: "/admin-users" },
   { id: "integrations", label: "Integrations", desc: "Payment, login, ads, messaging, storage and backend credentials.", path: "/integrations" },
   { id: "account", label: "My account", desc: "Change your own password. Your other devices are signed out when you do.", path: "/settings" },
-  { id: "backup", label: "Backup & Export", desc: "Send published data to the client site, or save everything from this admin to a file and bring it back from one.", path: "/backup" },
+  {
+    id: "backup",
+    label: "Backup & Export",
+    desc: "Send published data to the client site, or save everything from this admin to a file and bring it back from one.",
+    path: "/backup",
+  },
 ];
 
 function panel(id: TabId, role: AppRole) {
   if (id === "tools") return <SettingsModules />;
   if (id === "features") return process.env.NEXT_PUBLIC_AUTH_MODE === "api" ? <FeatureTogglesApi /> : <FeatureToggles />;
-  if (id === "team") return (
-    <>
-      <AdminUsers />
-      <PageAccess />
-    </>
-  );
-  if (id === "integrations") return <Integrations />;
+  if (id === "team")
+    return (
+      <>
+        <AdminUsers />
+        <PageAccess />
+      </>
+    );
+  if (id === "integrations") return process.env.NEXT_PUBLIC_AUTH_MODE === "api" ? <IntegrationsApi /> : <Integrations />;
   if (id === "account") return <ChangePassword />;
   return (
     <>
       <ExportSiteData />
-      {role === "Owner" ? (
-        <div style={{ marginTop: 16 }}>
-          <BackupRestore />
-        </div>
-      ) : null}
+      {role === "Owner" ? <div style={{ marginTop: 16 }}>{process.env.NEXT_PUBLIC_AUTH_MODE === "api" ? <BackupRestoreApi /> : <BackupRestore />}</div> : null}
     </>
   );
 }
