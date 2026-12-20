@@ -256,30 +256,52 @@ export function analyze(rows: Row[]): FieldInfo[] {
   });
 }
 
+// Column names are split into words (Product_Name, productName and "Product Name" all become "product name"),
+// so a short hint such as "by" only matches a whole word and never the inside of "nearby".
+function words(s: string): string[] {
+  return s
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+}
+
+type Cand = { key: string; norm: string; joined: string; padded: string };
+
+function hintHits(c: Cand, hint: string, pass: 1 | 2 | 3): boolean {
+  const h = words(hint).join(" ");
+  if (!h) return false;
+  if (pass === 1) return c.norm === h;
+  if (pass === 2) return c.padded.includes(" " + h + " ");
+  const flat = h.replace(/ /g, "");
+  return flat.length >= 4 && c.joined.includes(flat);
+}
+
+// Slots that can also be found by looking at the values, when no column name matches.
+const SLOT_BY_TYPE: Record<string, FieldType> = { image: "image", phone: "phone", email: "email", date: "date" };
+
 export function autoMap(layout: Layout, fields: FieldInfo[]): Record<string, string> {
   const map: Record<string, string> = {};
   const used = new Set<string>();
-  const lower = fields.map((f) => ({ key: f.key, l: f.key.toLowerCase() }));
+  const cands: Cand[] = fields.map((f) => {
+    const w = words(f.key);
+    return { key: f.key, norm: w.join(" "), joined: w.join(""), padded: " " + w.join(" ") + " " };
+  });
   for (const slot of LAYOUTS[layout].slots) {
     let hit = "";
-    for (const h of slot.hints) {
-      const f = lower.find((x) => x.l === h && !used.has(x.key));
-      if (f) {
-        hit = f.key;
-        break;
-      }
-    }
-    if (!hit) {
+    for (const pass of [1, 2, 3] as const) {
       for (const h of slot.hints) {
-        const f = lower.find((x) => x.l.includes(h) && !used.has(x.key));
-        if (f) {
-          hit = f.key;
+        const c = cands.find((x) => !used.has(x.key) && hintHits(x, h, pass));
+        if (c) {
+          hit = c.key;
           break;
         }
       }
+      if (hit) break;
     }
-    if (!hit && slot.key === "image") {
-      const f = fields.find((x) => x.type === "image" && !used.has(x.key));
+    const wanted = SLOT_BY_TYPE[slot.key];
+    if (!hit && wanted) {
+      const f = fields.find((x) => x.type === wanted && !used.has(x.key));
       if (f) hit = f.key;
     }
     if (hit) used.add(hit);
@@ -287,7 +309,6 @@ export function autoMap(layout: Layout, fields: FieldInfo[]): Record<string, str
   }
   return map;
 }
-
 export function suggestLayout(fields: FieldInfo[]): Layout {
   let best: Layout = "table";
   let bestScore = 1;
@@ -342,12 +363,24 @@ const EXTRA_HINTS: Record<string, string[]> = {
   author: ["musannif", "likhari", "\u0645\u0635\u0646\u0641", "\u0644\u06a9\u06be\u0627\u0631\u06cc"],
   date: ["tareekh", "tarikh", "\u062a\u0627\u0631\u06cc\u062e"],
   company: ["idara", "\u06a9\u0645\u067e\u0646\u06cc", "\u0627\u062f\u0627\u0631\u06c1"],
-  location: ["maqam", "jagah", "pata", "shehar", "sheher", "\u0645\u0642\u0627\u0645", "\u062c\u06af\u06c1", "\u067e\u062a\u06c1", "\u0634\u06c1\u0631"],
+  location: [
+    "town",
+    "district",
+    "maqam",
+    "jagah",
+    "pata",
+    "shehar",
+    "sheher",
+    "\u0645\u0642\u0627\u0645",
+    "\u062c\u06af\u06c1",
+    "\u067e\u062a\u06c1",
+    "\u0634\u06c1\u0631",
+  ],
   salary: ["tankhwah", "tankhuwah", "maash", "\u062a\u0646\u062e\u0648\u0627\u06c1"],
   type: ["qisam", "kism", "noiyat", "\u0642\u0633\u0645", "\u0646\u0648\u0639\u06cc\u062a"],
   phone: ["raabta", "phon", "\u0641\u0648\u0646", "\u0645\u0648\u0628\u0627\u0626\u0644", "\u0646\u0645\u0628\u0631", "\u0631\u0627\u0628\u0637\u06c1"],
   email: ["imail", "\u0627\u06cc \u0645\u06cc\u0644", "\u0627\u06cc\u0645\u06cc\u0644"],
-  city: ["shehar", "sheher", "pata", "\u0634\u06c1\u0631", "\u067e\u062a\u06c1"],
+  city: ["town", "district", "shehar", "sheher", "pata", "\u0634\u06c1\u0631", "\u067e\u062a\u06c1"],
   beds: ["kamray", "kamre", "\u06a9\u0645\u0631\u06d2"],
   area: ["raqba", "\u0631\u0642\u0628\u06c1"],
   venue: ["maqam", "jagah", "\u0645\u0642\u0627\u0645", "\u062c\u06af\u06c1"],

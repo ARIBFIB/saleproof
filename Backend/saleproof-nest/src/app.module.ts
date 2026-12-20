@@ -2,6 +2,7 @@ import { type DynamicModule, Module } from "@nestjs/common";
 import { APP_FILTER, APP_GUARD } from "@nestjs/core";
 import { ScheduleModule } from "@nestjs/schedule";
 import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
+import { ClsModule } from "nestjs-cls";
 import { LoggerModule } from "nestjs-pino";
 import { AdminModule } from "./admin/admin.module";
 import { AuthModule } from "./auth/auth.module";
@@ -27,6 +28,8 @@ export class AppModule {
             autoLogging: { ignore: (req) => req.url === "/health" },
           },
         }),
+        // Request context (request id now, current user for an audit log later) kept across async calls.
+        ClsModule.forRoot({ global: true, middleware: { mount: true, generateId: true } }),
         ScheduleModule.forRoot(),
         ThrottlerModule.forRoot([{ ttl: 60_000, limit: 200 }]),
         MailModule.register(opts.mailer ?? makeMailer(opts.mailMode ?? "off", opts.adminUrl ?? "http://localhost:3001")),
