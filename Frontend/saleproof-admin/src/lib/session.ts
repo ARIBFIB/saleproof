@@ -2,6 +2,16 @@ export type Session = { token: string; email: string; name: string; role: string
 
 export const SESSION_KEY = "sp-admin-session";
 
+// With the backend (api mode) the real sign-in is an HttpOnly cookie that scripts cannot read.
+// The saved session only holds this marker, never a token. "demo" is the local test sign-in.
+export const COOKIE_TOKEN = "cookie";
+
+// Pure: a session saved by an older version holds the real token. Returns the same session with the marker
+// instead, or null when there is nothing to clean.
+export function withoutSecret(s: Session): Session | null {
+  return s.token === COOKIE_TOKEN || s.token === "demo" ? null : { ...s, token: COOKIE_TOKEN };
+}
+
 // "Keep me logged in" lasts 7 days. Otherwise the session ends after 12 hours or when the tab closes.
 export const KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 export const TAB_MS = 12 * 60 * 60 * 1000;
@@ -20,6 +30,12 @@ export function getSession(): Session | null {
     if (isExpired(s) || (process.env.NEXT_PUBLIC_AUTH_MODE === "api" && s.token === "demo")) {
       clearSession();
       return null;
+    }
+    const clean = withoutSecret(s);
+    if (clean) {
+      // An older version saved the real token here. The cookie does the sign-in now, so this copy is removed.
+      (sessionStorage.getItem(SESSION_KEY) ? sessionStorage : localStorage).setItem(SESSION_KEY, JSON.stringify(clean));
+      return clean;
     }
     return s;
   } catch {
@@ -79,4 +95,3 @@ export function syncSessionUser(user: { name?: string; email?: string; role?: st
     return false;
   }
 }
-

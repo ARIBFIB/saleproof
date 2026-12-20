@@ -1,5 +1,5 @@
 import { ApiError, api } from "@/lib/api";
-import { setSession } from "@/lib/session";
+import { COOKIE_TOKEN, setSession } from "@/lib/session";
 import { loadUsers, saveUsers } from "@/lib/users";
 
 // "demo": checks the Admin Users list in this browser (testing only, not real security).
@@ -8,8 +8,7 @@ export const AUTH_MODE: "demo" | "api" = process.env.NEXT_PUBLIC_AUTH_MODE === "
 
 // Demo sign-in does NOT check passwords. In a production build it is refused,
 // unless you deliberately set NEXT_PUBLIC_ALLOW_DEMO=1 (for example to test "npm run start" on your own PC).
-export const DEMO_BLOCKED: boolean =
-  AUTH_MODE === "demo" && process.env.NODE_ENV === "production" && process.env.NEXT_PUBLIC_ALLOW_DEMO !== "1";
+export const DEMO_BLOCKED: boolean = AUTH_MODE === "demo" && process.env.NODE_ENV === "production" && process.env.NEXT_PUBLIC_ALLOW_DEMO !== "1";
 
 export type LoginResult = { ok: true } | { ok: false; error: string };
 
@@ -88,14 +87,16 @@ export async function login(email: string, password: string, keep: boolean): Pro
 
   if (AUTH_MODE === "api") {
     try {
-      const res = await api<{ token: string; user: { name: string; email: string; role: string } }>("/auth/login", {
+      const res = await api<{ user: { name: string; email: string; role: string } }>("/auth/login", {
         method: "POST",
         body: JSON.stringify({ email: e, password, keep }),
       });
       clearLock();
-      setSession({ token: res.token, email: res.user.email, name: res.user.name, role: res.user.role }, keep);
+      setSession({ token: COOKIE_TOKEN, email: res.user.email, name: res.user.name, role: res.user.role }, keep);
       return { ok: true };
     } catch (err) {
+      // 429: this email is locked on the server for a while (many wrong passwords). Not counted as one more wrong try here.
+      if (err instanceof ApiError && err.status === 429) return { ok: false, error: "Too many attempts. Please wait a few minutes and try again." };
       if (err instanceof ApiError && err.status >= 400 && err.status < 500) return wrong("Wrong email or password.");
       return { ok: false, error: "Could not reach the server. Check your connection and try again." };
     }
@@ -109,7 +110,9 @@ export async function login(email: string, password: string, keep: boolean): Pro
   if (!u || u.status !== "active") return wrong("No active admin account with this email.");
   clearLock();
   try {
-    saveUsers(loadUsers().map((x) => (x.id === u.id ? { ...x, last: new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) } : x)));
+    saveUsers(
+      loadUsers().map((x) => (x.id === u.id ? { ...x, last: new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) } : x)),
+    );
   } catch {
     /* last login is only for display */
   }
@@ -142,7 +145,8 @@ export async function resetPassword(token: string, password: string): Promise<Lo
     await api<void>("/auth/reset-password", { method: "POST", body: JSON.stringify({ token, password }) });
     return { ok: true };
   } catch (err) {
-    if (err instanceof ApiError && err.status === 400) return { ok: false, error: err.detail ?? "This reset link is not valid or has expired. Ask for a new one." };
+    if (err instanceof ApiError && err.status === 400)
+      return { ok: false, error: err.detail ?? "This reset link is not valid or has expired. Ask for a new one." };
     return { ok: false, error: err instanceof ApiError ? err.message : "Something went wrong. Try again." };
   }
 }

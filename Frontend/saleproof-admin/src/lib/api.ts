@@ -1,5 +1,5 @@
-import { clearSession, getSession } from "@/lib/session";
-import { ApiError, detailFrom, friendlyMessage, isAuthPath, joinSignals, parseBody } from "@/lib/http";
+import { clearSession } from "@/lib/session";
+import { ApiError, csrfHeader, detailFrom, friendlyMessage, isAuthPath, joinSignals, parseBody } from "@/lib/http";
 
 export { ApiError, friendlyMessage };
 
@@ -10,7 +10,6 @@ const TIMEOUT_MS = 15000;
 let leaving = false;
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const token = getSession()?.token;
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(), TIMEOUT_MS);
   // The caller's own signal (TanStack Query cancels stale requests with it) and our timeout both apply.
@@ -19,10 +18,12 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     const res = await fetch(BASE + path, {
       ...init,
       signal,
+      // The sign-in is an HttpOnly cookie, so the page never holds a token.
+      credentials: "include",
       headers: {
         // Only sent with a body, so plain GET calls do not need a CORS preflight.
         ...(init?.body ? { "Content-Type": "application/json" } : {}),
-        ...(token && token !== "demo" ? { Authorization: "Bearer " + token } : {}),
+        ...csrfHeader(init?.method),
         ...(init?.headers ?? {}),
       },
     });

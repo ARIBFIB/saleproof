@@ -1,8 +1,8 @@
-import { clearSession, getSession } from "@/lib/session";
-import { ApiError, detailFrom, friendlyMessage, parseBody } from "@/lib/http";
+import { clearSession } from "@/lib/session";
+import { ApiError, csrfHeader, detailFrom, friendlyMessage, parseBody } from "@/lib/http";
 
 // Calls that api() in src/lib/api.ts cannot make: sending a real file as the body, and reading a file back as a Blob.
-// Same sign-in header, same friendly errors, longer time limits.
+// Same cookie sign-in, same friendly errors, longer time limits.
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 const UPLOAD_TIMEOUT_MS = 5 * 60 * 1000;
 const READ_TIMEOUT_MS = 60 * 1000;
@@ -10,7 +10,6 @@ const READ_TIMEOUT_MS = 60 * 1000;
 let leaving = false;
 
 async function call(method: string, path: string, body: Blob | undefined, headers: Record<string, string>, timeoutMs: number): Promise<Response> {
-  const token = getSession()?.token;
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(), timeoutMs);
   try {
@@ -18,7 +17,8 @@ async function call(method: string, path: string, body: Blob | undefined, header
       method,
       body,
       signal: timeout.signal,
-      headers: { ...(token && token !== "demo" ? { Authorization: "Bearer " + token } : {}), ...headers },
+      credentials: "include",
+      headers: { ...csrfHeader(method), ...headers },
     });
     if (res.status === 401 && typeof window !== "undefined" && !leaving) {
       leaving = true;

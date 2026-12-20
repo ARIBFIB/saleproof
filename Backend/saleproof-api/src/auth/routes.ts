@@ -4,6 +4,7 @@ import type { Guards } from "../http/guard.ts";
 import { hashPassword, verifyPassword } from "./password.ts";
 import { bearer, clearedCookie, cookieValue, currentUser, SESSION_COOKIE, sessionCookie, sessionToken, sha } from "./session.ts";
 import type { AuthStore, UserRecord } from "./store.ts";
+import { createLockout, type Lockout } from "./lockout.ts";
 
 export { currentUser };
 
@@ -14,9 +15,11 @@ const publicUser = (u: UserRecord) => ({ name: u.name, email: u.email, role: u.r
 const newPassword = { type: "string", minLength: 10, maxLength: 200 } as const;
 
 // secure = the cookie is only sent over https (true when NODE_ENV=production).
-export async function authRoutes(app: FastifyInstance, store: AuthStore, guards: Guards, opts: { secure?: boolean } = {}): Promise<void> {
+export async function authRoutes(app: FastifyInstance, store: AuthStore, guards: Guards, opts: { secure?: boolean; lockout?: Lockout } = {}): Promise<void> {
   // Checked when the email is unknown, so both cases take the same time.
   const dummy = await hashPassword(randomBytes(16).toString("hex"));
+  // Too many wrong passwords for one email (from any address) lock that email for a while.
+  const lockout = opts.lockout ?? createLockout();
 
   app.post<{ Body: { email: string; password: string; keep?: boolean } }>(
     "/auth/login",
@@ -36,10 +39,20 @@ export async function authRoutes(app: FastifyInstance, store: AuthStore, guards:
       },
     },
     async (req, reply) => {
-      const user = await store.findUserByEmail(req.body.email.trim().toLowerCase());
+      const email = req.body.email.trim().toLowerCase();
+      const wait = lockout.wait(email);
+      if (wait > 0) {
+        reply.header("retry-after", String(wait));
+        return reply.status(429).send({ error: "Too many failed attempts. Try again later." });
+      }
+      const user = await store.findUserByEmail(email);
       // An invited user has no password yet (empty hash), so the dummy is checked instead.
       const good = await verifyPassword(req.body.password, user?.passwordHash || dummy);
-      if (!user || !good || !user.active) return reply.status(401).send({ error: "Wrong email or password." });
+      if (!user || !good || !user.active) {
+        lockout.fail(email);
+        return reply.status(401).send({ error: "Wrong email or password." });
+      }
+      lockout.clear(email);
       const token = randomBytes(32).toString("base64url");
       await store.createSession(sha(token), user.id, new Date(Date.now() + (req.body.keep ? KEEP_MS : TAB_MS)));
       await store.touchLogin(user.id);

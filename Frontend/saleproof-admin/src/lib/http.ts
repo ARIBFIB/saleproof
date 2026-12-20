@@ -73,6 +73,13 @@ export function joinSignals(a: AbortSignal | null | undefined, b: AbortSignal): 
   return ctrl.signal;
 }
 
+// The sign-in cookie is sent by the browser on every request. A request that changes something must also carry this
+// header (the backend checks it), so another site cannot make the browser change data. Plain reads do not need it.
+export function csrfHeader(method?: string): Record<string, string> {
+  const m = (method ?? "GET").toUpperCase();
+  return m === "GET" || m === "HEAD" || m === "OPTIONS" ? {} : { "x-sp-csrf": "1" };
+}
+
 // Paths where a 401 means "wrong details", not "your session ended".
 const AUTH_PATHS = ["/auth/login", "/auth/reset-password", "/auth/forgot-password"];
 export function isAuthPath(path: string): boolean {

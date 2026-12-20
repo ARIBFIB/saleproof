@@ -11,6 +11,7 @@ import { adminRoutes } from "./admin/routes.ts";
 import { dataRoutes } from "./data/routes.ts";
 import type { DatasetStore } from "./data/store.ts";
 import { authRoutes } from "./auth/routes.ts";
+import type { Lockout } from "./auth/lockout.ts";
 import type { AdminStore, AuthStore } from "./auth/store.ts";
 import type { Config } from "./config.ts";
 import { siteRoutes } from "./site/routes.ts";
@@ -54,6 +55,8 @@ type Deps = {
   secretsKey?: Buffer | null;
   history?: HistoryStore;
   publicCacheSeconds?: number;
+  // Locks sign-in for an email after too many wrong passwords. Tests give their own; the server makes one.
+  lockout?: Lockout;
 };
 
 // An id sent in by a caller (a proxy, the admin) is kept only when it is plain and short. Anything else is replaced.
@@ -113,7 +116,7 @@ export async function buildApp(config: Pick<Config, "corsOrigins" | "logLevel"> 
 
   if (deps.store) {
     const guards = registerGuards(app, deps.store);
-    await authRoutes(app, deps.store, guards, { secure: config.production === true });
+    await authRoutes(app, deps.store, guards, { secure: config.production === true, lockout: deps.lockout });
     if (deps.admin) await adminRoutes(app, deps.store, deps.admin, guards);
     if (deps.shops) await shopRoutes(app, deps.shops, guards, deps.datasets);
     if (deps.shops && deps.datasets) await dataRoutes(app, deps.datasets, deps.shops, guards);
