@@ -17,3 +17,7 @@ key-files.txt
 audit-report.txt
 **/public/downloads/*
 !**/public/downloads/README.txt
+
+# Patch scripts (change1.ps1, change47.ps1 ...) are one-time helpers, not part of the project
+change.ps1
+change[0-9]*.ps1
