@@ -3,6 +3,7 @@ import type { Readable } from "node:stream";
 import type { FileStorage } from "../files/storage.ts";
 import { cleanFileName, extOf, newId } from "../files/id.ts";
 import { checkContent } from "../files/sniff.ts";
+import { forgetThumb, makeThumb } from "../files/thumb.ts";
 import type { Guards } from "../http/guard.ts";
 import { pageMeta, pageQuerySchema } from "../http/page.ts";
 import type { MediaKind, MediaRecord, MediaStore } from "./store.ts";
@@ -80,6 +81,23 @@ export async function mediaRoutes(app: FastifyInstance, media: MediaStore, files
     );
   });
 
+  // A small picture (320 px, WebP) for the grid. SVG, other kinds and broken pictures answer 415: the screen then shows
+  // its own placeholder, or the file itself for SVG.
+  app.get<{ Params: { id: string } }>("/media/:id/thumb", { preValidation: guards.signedIn, schema: { params: idParams } }, async (req, reply) => {
+    const m = await media.findMedia(req.params.id);
+    if (!m) return reply.status(404).send({ error: "File not found." });
+    if (m.kind !== "image") return reply.status(415).send({ error: "No preview for this kind of file." });
+    const out = await makeThumb(files, m.id);
+    if (out === "missing") return reply.status(404).send({ error: "File not found." });
+    if (!out) return reply.status(415).send({ error: "No preview for this picture." });
+    return reply
+      .header("content-type", "image/webp")
+      .header("content-length", out.length)
+      .header("cache-control", "private, max-age=86400")
+      .header("content-security-policy", "sandbox; default-src 'none'")
+      .send(out);
+  });
+
   app.patch<{ Params: { id: string }; Body: { name: string } }>(
     "/media/:id",
     {
@@ -104,6 +122,7 @@ export async function mediaRoutes(app: FastifyInstance, media: MediaStore, files
   app.delete<{ Params: { id: string } }>("/media/:id", { preValidation: guards.editor, schema: { params: idParams } }, async (req, reply) => {
     if (!(await media.deleteMedia(req.params.id))) return reply.status(404).send({ error: "File not found." });
     await files.remove(req.params.id);
+    forgetThumb(req.params.id);
     return reply.status(204).send();
   });
 

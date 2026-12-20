@@ -1,37 +1,44 @@
-# change44.ps1 - Admin: Media Library now works on the real backend (module 5 on the screen side)
+# change45.ps1 - Media Library thumbnails (Backend + Admin)
 #
-# Before: the Media Library screen kept its list in localStorage and its files in the browser (IndexedDB).
-# Now (when NEXT_PUBLIC_AUTH_MODE=api): list, search, filter, paging, upload, preview, download and delete go to /media.
-# The old browser version stays and is still used in demo mode.
+# Problem: the Media Library grid loaded every picture at full size (up to 25 MB each, 24 per page).
+# Fix: the server makes a small WebP picture (320 px) on first use and keeps it in memory. The grid asks for that one.
+#      The big picture is only read in the "File details" panel and for Download.
 #
-# What it changes (Frontend\saleproof-admin):
-#   NEW  src\lib\mediaApi.ts                    small pure helpers (list address, upload headers, keys)
-#   NEW  src\lib\apiFiles.ts                    sends a real file as the body and reads a file back as a Blob (with the sign-in header)
-#   NEW  src\components\MediaLibraryApi.tsx     the screen in api mode
-#   NEW  tests\mediaApi.test.mjs                tests for the helpers
-#   EDIT src\app\(dashboard)\media-library\page.tsx   api mode shows MediaLibraryApi, demo mode shows MediaLibrary
+# Backend (Backend\saleproof-api):
+#   NEW  src\files\thumb.ts          resizes pictures with the npm package "sharp" (3 at a time, 40 million pixel limit)
+#   NEW  tests\thumb.test.mjs        tests: small WebP, keeps the shape, sign-in needed, 404 / 415, deleted file
+#   EDIT src\media\routes.ts         new route  GET /media/:id/thumb  (+ the thumbnail is forgotten when a file is deleted)
+#   EDIT PROGRESS.md                 one row + one note
+#   npm install sharp                (only if missing)
+# Admin (Frontend\saleproof-admin):
+#   EDIT src\lib\mediaApi.ts         mediaThumbPath()
+#   NEW  tests\mediaThumb.test.mjs
+#   EDIT src\components\MediaLibraryApi.tsx   the grid uses the thumbnail (SVG uses the file itself)
 #
-# Needs: saleproof-api running (module 5 and change43) and  NEXT_PUBLIC_AUTH_MODE=api  in the admin .env.local
+# Needs change43 and change44 to be applied first.
 # No backup files are created. Safe to run twice. If a file does not look as expected, NOTHING is changed.
-# Run:  powershell -ExecutionPolicy Bypass -File .\change44.ps1
+# Run:  powershell -ExecutionPolicy Bypass -File .\change45.ps1
 
 $ErrorActionPreference = 'Stop'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 
-# ---- find saleproof-admin ----
-$here = $PSScriptRoot
-if (-not $here) { $here = (Get-Location).Path }
-$adm = $null
-foreach ($start in @($here, (Get-Location).Path)) {
-    $d = $start
-    while ($d -and -not $adm) {
-        $try = Join-Path $d 'Frontend\saleproof-admin'
-        if (Test-Path -LiteralPath (Join-Path $try 'package.json')) { $adm = $try }
-        $d = Split-Path -Parent $d
+function Find-Dir([string]$rel) {
+    $found = $null
+    foreach ($start in @($PSScriptRoot, (Get-Location).Path)) {
+        $d = $start
+        while ($d -and -not $found) {
+            $try = Join-Path $d $rel
+            if (Test-Path -LiteralPath (Join-Path $try 'package.json')) { $found = $try }
+            $d = Split-Path -Parent $d
+        }
     }
+    return $found
 }
-if (-not $adm) { Write-Host 'Could not find Frontend\saleproof-admin. Put this script inside the Code2 folder.' -ForegroundColor Red; exit 1 }
-Write-Host ('Admin: ' + $adm) -ForegroundColor Cyan
+$api = Find-Dir 'Backend\saleproof-api'
+$adm = Find-Dir 'Frontend\saleproof-admin'
+if (-not $api -or -not $adm) { Write-Host 'Could not find Backend\saleproof-api and Frontend\saleproof-admin. Put this script inside the Code2 folder.' -ForegroundColor Red; exit 1 }
+Write-Host ('Backend: ' + $api) -ForegroundColor Cyan
+Write-Host ('Admin:   ' + $adm) -ForegroundColor Cyan
 
 function Read-Lf([string]$path) {
     $raw = [IO.File]::ReadAllText($path)
@@ -44,477 +51,346 @@ function Write-Text([string]$path, [string]$text, [bool]$crlf) {
 function Count-Of([string]$text, [string]$part) {
     return $text.Split([string[]]@($part), [StringSplitOptions]::None).Count - 1
 }
+function Lf([string]$s) { return $s.Replace("`r`n", "`n") }
 
 # ---- 1. new files ----
-$files = [ordered]@{}
-$files['src\lib\mediaApi.ts'] = @'
-// Small pure helpers for the Media Library in api mode. No imports, so they can be unit tested with `node --test`.
+$apiFiles = [ordered]@{}
+$apiFiles['src\files\thumb.ts'] = @'
+import { fileTypeFromBuffer } from "file-type";
+import sharp from "sharp";
+import type { FileStorage } from "./storage.ts";
 
-export const MEDIA_PAGE_SIZE = 24;
-export type MediaTab = "All" | "Images" | "Documents" | "Other";
+// Small pictures for the Media Library grid, so a page of 24 pictures does not load 24 full photos.
+// Made on the first request, then kept in memory (a restart just makes them again). Nothing is written to disk.
+const SIZE = 320;
+const MAX_INPUT_BYTES = 25 * 1024 * 1024;
+const MAX_INPUT_PIXELS = 40_000_000; // refuses "picture bombs" that are small in bytes but huge when opened
+const KEEP = 300; // thumbnails kept in memory (about 10-20 KB each)
+const AT_ONCE = 3; // pictures resized at the same moment, so the server stays free for other visitors
 
-const KIND_OF_TAB = { Images: "image", Documents: "doc", Other: "other" } as const;
+// Only real pictures. SVG and anything unknown is refused here (the screen shows its own placeholder or the file).
+const PICTURES = ["jpg", "png", "apng", "gif", "webp", "avif"];
 
-// Query keys for this screen. A change (upload, delete) refreshes everything under mediaKeys.all.
-export const mediaKeys = {
-  all: ["media"] as const,
-  list: (page: number, q = "", tab: MediaTab = "All") => ["media", "list", page, q, tab] as const,
-};
+const kept = new Map<string, Buffer>();
+const making = new Map<string, Promise<Buffer | null | "missing">>();
+let running = 0;
+const waiting: Array<() => void> = [];
 
-// GET /media?page=..&limit=..&sort=-createdAt[&search=..][&kind=..]
-export function mediaPath(page: number, search: string, tab: MediaTab, limit = MEDIA_PAGE_SIZE): string {
-  const p = new URLSearchParams({ page: String(Math.max(1, Math.floor(page))), limit: String(limit), sort: "-createdAt" });
-  const q = search.trim();
-  if (q) p.set("search", q);
-  if (tab !== "All") p.set("kind", KIND_OF_TAB[tab]);
-  return "/media?" + p.toString();
-}
-
-// The file itself (needs the sign-in header, so the screen reads it as a Blob and not through <img src>).
-export function mediaFilePath(id: string): string {
-  return "/media/" + id + "/file";
-}
-
-// The upload sends the file as the request body. The name travels URL-encoded in a header, the browser's type in another.
-// The content type is always octet-stream, so the server never tries to read the body as JSON or text.
-export function mediaUploadHeaders(name: string, type: string): Record<string, string> {
-  const h: Record<string, string> = { "Content-Type": "application/octet-stream", "x-file-name": encodeURIComponent(name) };
-  if (type) h["x-file-type"] = type;
-  return h;
-}
-
-// Text for a file the screen will not even send. The server checks again.
-export function uploadProblem(file: { name: string; size: number }, maxBytes: number): string {
-  if (file.size === 0) return file.name + " (empty file)";
-  if (file.size > maxBytes) return file.name + " (over " + Math.round(maxBytes / (1024 * 1024)) + " MB)";
-  return "";
-}
-'@
-$files['src\lib\apiFiles.ts'] = @'
-import { clearSession, getSession } from "@/lib/session";
-import { ApiError, detailFrom, friendlyMessage, parseBody } from "@/lib/http";
-
-// Calls that api() in src/lib/api.ts cannot make: sending a real file as the body, and reading a file back as a Blob.
-// Same sign-in header, same friendly errors, longer time limits.
-const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
-const UPLOAD_TIMEOUT_MS = 5 * 60 * 1000;
-const READ_TIMEOUT_MS = 60 * 1000;
-
-let leaving = false;
-
-async function call(method: string, path: string, body: Blob | undefined, headers: Record<string, string>, timeoutMs: number): Promise<Response> {
-  const token = getSession()?.token;
-  const timeout = new AbortController();
-  const timer = setTimeout(() => timeout.abort(), timeoutMs);
+async function slot<T>(job: () => Promise<T>): Promise<T> {
+  if (running >= AT_ONCE) await new Promise<void>((resolve) => waiting.push(resolve));
+  running += 1;
   try {
-    const res = await fetch(BASE + path, {
-      method,
-      body,
-      signal: timeout.signal,
-      headers: { ...(token && token !== "demo" ? { Authorization: "Bearer " + token } : {}), ...headers },
-    });
-    if (res.status === 401 && typeof window !== "undefined" && !leaving) {
-      leaving = true;
-      clearSession();
-      window.location.assign("/login?expired=1");
-    }
-    if (!res.ok) {
-      console.warn("API " + res.status + " " + path);
-      const text = await res.text().catch(() => "");
-      throw new ApiError(res.status, friendlyMessage(res.status), detailFrom(res.status, text));
-    }
-    return res;
-  } catch (err) {
-    if (err instanceof ApiError) throw err;
-    if (err instanceof DOMException && err.name === "AbortError") throw new ApiError(0, friendlyMessage(0));
-    throw new ApiError(-1, friendlyMessage(-1));
+    return await job();
   } finally {
-    clearTimeout(timer);
+    running -= 1;
+    waiting.shift()?.();
   }
 }
 
-// The request body IS the file (see POST /media in saleproof-api).
-export async function apiUpload<T>(method: "POST" | "PUT", path: string, file: Blob, headers: Record<string, string>): Promise<T> {
-  const res = await call(method, path, file, headers, UPLOAD_TIMEOUT_MS);
-  return parseBody<T>(await res.text());
+async function readAll(files: FileStorage, id: string): Promise<Buffer | null> {
+  const f = await files.open(id);
+  if (!f) return null;
+  const chunks: Buffer[] = [];
+  let have = 0;
+  try {
+    for await (const c of f.stream) {
+      const b = Buffer.isBuffer(c) ? c : Buffer.from(c as Uint8Array);
+      have += b.length;
+      if (have > MAX_INPUT_BYTES) return Buffer.alloc(0);
+      chunks.push(b);
+    }
+  } finally {
+    f.stream.destroy();
+  }
+  return Buffer.concat(chunks);
 }
 
-export async function apiBlob(path: string): Promise<Blob> {
-  const res = await call("GET", path, undefined, {}, READ_TIMEOUT_MS);
-  return res.blob();
+async function build(files: FileStorage, id: string): Promise<Buffer | null | "missing"> {
+  const input = await readAll(files, id);
+  if (!input) return "missing";
+  if (input.length === 0) return null;
+  const found = await fileTypeFromBuffer(input);
+  if (!found || !PICTURES.includes(found.ext)) return null;
+  try {
+    return await slot(() =>
+      sharp(input, { limitInputPixels: MAX_INPUT_PIXELS, failOn: "error" })
+        .rotate() // follow the camera's "which way is up"
+        .resize({ width: SIZE, height: SIZE, fit: "inside", withoutEnlargement: true })
+        .webp({ quality: 72 })
+        .toBuffer(),
+    );
+  } catch {
+    return null; // a broken or too big picture
+  }
 }
-'@
-$files['src\components\MediaLibraryApi.tsx'] = @'
-"use client";
 
-// Media Library on the real backend (NEXT_PUBLIC_AUTH_MODE=api). Same look as MediaLibrary (demo mode, saved in the
-// browser), but the list, search, paging, upload and delete all go to /media, and the files live on the server.
-// Pictures need the sign-in header, so they are read as a Blob and shown from a temporary browser link.
-
-import { useEffect, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import Icon from "@/components/Icon";
-import MiniStat from "@/components/MiniStat";
-import { useEscape } from "@/lib/a11y";
-import { apiBlob, apiUpload } from "@/lib/apiFiles";
-import { MAX_BYTES, extOf, formatSize, tone, type Media } from "@/lib/media";
-import { MEDIA_PAGE_SIZE, mediaFilePath, mediaKeys, mediaPath, mediaUploadHeaders, uploadProblem, type MediaTab } from "@/lib/mediaApi";
-import { useApiMutation, useApiQuery } from "@/lib/queries";
-import { useAutoDismiss } from "@/lib/useAutoDismiss";
-import { useDebounce } from "@/lib/useDebounce";
-import { errorText } from "@/lib/usersApi";
-
-const TABS: MediaTab[] = ["All", "Images", "Documents", "Other"];
-
-type ListRes = {
-  items: Media[];
-  page: number;
-  limit: number;
-  total: number;
-  pages: number;
-  stats: { total: number; images: number; docs: number; other: number; bytes: number };
-  maxBytes: number;
-};
-
-// Reads one stored picture and gives a temporary link for <img>. The link is released when the picture goes away.
-function useFileUrl(id: string, on: boolean): string | null {
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    if (!on) return;
-    let alive = true;
-    let made: string | null = null;
-    apiBlob(mediaFilePath(id))
-      .then((b) => {
-        if (!alive) return;
-        made = URL.createObjectURL(b);
-        setUrl(made);
+// Returns the thumbnail (WebP), null when the file is not a picture that can be resized, "missing" when there is no file.
+export async function makeThumb(files: FileStorage, id: string): Promise<Buffer | null | "missing"> {
+  const have = kept.get(id);
+  if (have) return have;
+  let job = making.get(id);
+  if (!job) {
+    // Visitors asking for the same picture at the same moment share one job.
+    job = build(files, id)
+      .then((out) => {
+        if (out && out !== "missing") {
+          kept.set(id, out);
+          if (kept.size > KEEP) kept.delete(kept.keys().next().value as string);
+        }
+        return out;
       })
-      .catch(() => {
-        /* the placeholder stays */
-      });
-    return () => {
-      alive = false;
-      if (made) URL.revokeObjectURL(made);
-    };
-  }, [id, on]);
-  return url;
+      .finally(() => making.delete(id));
+    making.set(id, job);
+  }
+  return job;
 }
 
-// key={m.id} where it is used, so a new file always starts clean.
-function Thumb({ m }: { m: Media }) {
-  const url = useFileUrl(m.id, m.kind === "image");
-  if (m.kind === "image" && url) {
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={url} alt={m.name} className="media-img" loading="lazy" decoding="async" />;
-  }
-  return (
-    <div className="media-ph" style={{ background: tone(m.name) }}>
-      <Icon name={m.kind === "image" ? "image" : m.kind === "doc" ? "type" : "layout"} size={26} />
-      <span>{extOf(m.name)}</span>
-    </div>
-  );
-}
-
-export default function MediaLibraryApi() {
-  const qc = useQueryClient();
-  const [query, setQuery] = useState("");
-  const [tab, setTab] = useState<MediaTab>("All");
-  const [page, setPage] = useState(1);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [confirmDel, setConfirmDel] = useState(false);
-  useEscape(confirmDel, () => setConfirmDel(false));
-  const [dragging, setDragging] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [msg, setMsg] = useState("");
-  useAutoDismiss(msg, setMsg);
-
-  const search = useDebounce(query.trim(), 300);
-  useEffect(() => setPage(1), [search, tab]);
-
-  const list = useApiQuery<ListRes>(mediaKeys.list(page, search, tab), mediaPath(page, search, tab), { keepPrevious: true, staleTime: 10_000 });
-  const remove = useApiMutation<void, { id: string }>("DELETE", (b) => "/media/" + b.id, { invalidate: [mediaKeys.all] });
-
-  const rows = list.data?.items ?? [];
-  const stats = list.data?.stats;
-  const maxBytes = list.data?.maxBytes ?? MAX_BYTES;
-  const current = rows.find((m) => m.id === selected) ?? null;
-
-  // One file after the other, so the server is never flooded. A file the server refuses does not stop the others.
-  async function addFiles(files: FileList | null) {
-    if (!files || files.length === 0 || uploading) return;
-    setUploading(true);
-    setMsg("");
-    let added = 0;
-    let firstId: string | null = null;
-    const skipped: string[] = [];
-    try {
-      for (const f of Array.from(files)) {
-        const problem = uploadProblem(f, maxBytes);
-        if (problem) {
-          skipped.push(problem);
-          continue;
-        }
-        try {
-          const res = await apiUpload<{ media: Media }>("POST", "/media", f, mediaUploadHeaders(f.name, f.type));
-          added += 1;
-          if (!firstId) firstId = res.media.id;
-        } catch (e) {
-          skipped.push(f.name + " (" + errorText(e, "could not be uploaded") + ")");
-        }
-      }
-      await qc.invalidateQueries({ queryKey: mediaKeys.all });
-    } finally {
-      setUploading(false);
-    }
-    if (firstId) {
-      setSelected(firstId);
-      setConfirmDel(false);
-    }
-    const parts: string[] = [];
-    if (added > 0) parts.push(added + " file" + (added === 1 ? "" : "s") + " uploaded.");
-    if (skipped.length > 0) parts.push("Skipped: " + skipped.join(", ") + ".");
-    setMsg(parts.join(" "));
-  }
-
-  async function removeFile(m: Media) {
-    try {
-      await remove.mutateAsync({ id: m.id });
-      setSelected(null);
-      setConfirmDel(false);
-      setMsg(m.name + " deleted.");
-    } catch (e) {
-      setMsg(errorText(e, "Could not delete this file."));
-    }
-  }
-
-  async function download(m: Media) {
-    try {
-      const url = URL.createObjectURL(await apiBlob(mediaFilePath(m.id)));
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = m.name;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    } catch (e) {
-      setMsg(errorText(e, "Could not download this file."));
-    }
-  }
-
-  return (
-    <>
-      <div className="berry-top">
-        <div className="stat-card stat-purple">
-          <span className="stat-icon"><Icon name="image" size={22} /></span>
-          <div className="stat-value">{stats ? stats.total : "-"}</div>
-          <div className="stat-label">Total files</div>
-        </div>
-        <MiniStat label="Images" value={stats ? String(stats.images) : "-"} icon="image" variant="plain" tone="light" />
-        <MiniStat label="Storage used" value={stats ? formatSize(stats.bytes) : "-"} icon="database" variant="plain" tone="dark" />
-      </div>
-
-      <div className="media-layout">
-        <div className="card">
-          <label
-            className={"dropzone" + (dragging ? " over" : "")}
-            onDragOver={(ev) => {
-              ev.preventDefault();
-              setDragging(true);
-            }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={(ev) => {
-              ev.preventDefault();
-              setDragging(false);
-              void addFiles(ev.dataTransfer.files);
-            }}
-          >
-            <Icon name="upload" size={26} />
-            <strong>{uploading ? "Uploading..." : "Drop files here or click to browse"}</strong>
-            <span className="muted">Images, PDF, documents or any file, up to {Math.round(maxBytes / (1024 * 1024))} MB each. Installers (.exe, .apk, .ipa) go in App Downloads.</span>
-            <input
-              type="file"
-              multiple
-              disabled={uploading}
-              className="sr-only"
-              onChange={(ev) => {
-                void addFiles(ev.target.files);
-                ev.target.value = "";
-              }}
-            />
-          </label>
-
-          <div className="content-toolbar" style={{ marginTop: 18 }}>
-            <label className="search content-search">
-              <Icon name="search" size={18} />
-              <input type="search" placeholder="Search files..." value={query} onChange={(ev) => setQuery(ev.target.value)} />
-            </label>
-            <div className="tabs">
-              {TABS.map((t) => (
-                <button key={t} type="button" aria-pressed={tab === t} className={"tab" + (tab === t ? " active" : "")} onClick={() => setTab(t)}>
-                  {t}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {msg ? <p role="status" className="muted notice">{msg}</p> : null}
-
-          {list.isPending ? (
-            <p className="muted empty">Loading files...</p>
-          ) : list.isError ? (
-            <p className="muted empty" role="alert">{errorText(list.error, "Could not load the files.")}</p>
-          ) : rows.length === 0 ? (
-            <p className="muted empty">No files match.</p>
-          ) : (
-            <div className="media-grid">
-              {rows.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  className={"media-item" + (selected === m.id ? " active" : "")}
-                  onClick={() => {
-                    setSelected(m.id);
-                    setConfirmDel(false);
-                  }}
-                >
-                  <div className="media-thumb"><Thumb key={m.id} m={m} /></div>
-                  <span className="media-name">{m.name}</span>
-                  <span className="media-meta">{formatSize(m.size)}</span>
-                </button>
-              ))}
-            </div>
-          )}
-
-          {list.data && list.data.pages > 1 ? (
-            <div className="pub-actions" style={{ justifyContent: "space-between", alignItems: "center" }}>
-              <span className="muted">Page {list.data.page} of {list.data.pages} ({list.data.total} files, {MEDIA_PAGE_SIZE} per page)</span>
-              <span style={{ display: "inline-flex", gap: 8 }}>
-                <button type="button" className="btn" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>Previous</button>
-                <button type="button" className="btn" disabled={page >= list.data.pages} onClick={() => setPage((p) => p + 1)}>Next</button>
-              </span>
-            </div>
-          ) : null}
-        </div>
-
-        <div className="card media-side">
-          <div className="card-head"><h3>File details</h3></div>
-          {current ? (
-            <>
-              <div className="media-preview"><Thumb key={current.id} m={current} /></div>
-              <strong className="media-fname">{current.name}</strong>
-              <dl className="media-info">
-                <dt>Type</dt>
-                <dd>{extOf(current.name)} {current.kind === "image" ? "image" : current.kind === "doc" ? "document" : "file"}</dd>
-                <dt>Size</dt>
-                <dd>{formatSize(current.size)}</dd>
-                <dt>Uploaded</dt>
-                <dd>{current.date}</dd>
-              </dl>
-              <div className="pub-actions">
-                {confirmDel ? (
-                  <>
-                    <button type="button" className="btn btn-danger" disabled={remove.isPending} onClick={() => void removeFile(current)}>Delete file</button>
-                    <button type="button" className="btn" autoFocus onClick={() => setConfirmDel(false)}>Cancel</button>
-                  </>
-                ) : (
-                  <>
-                    <button type="button" className="btn" onClick={() => void download(current)}>Download</button>
-                    <button type="button" className="btn" onClick={() => setConfirmDel(true)}>Delete</button>
-                  </>
-                )}
-              </div>
-            </>
-          ) : (
-            <p className="muted">Select a file to see its details.</p>
-          )}
-        </div>
-      </div>
-    </>
-  );
+export function forgetThumb(id: string): void {
+  kept.delete(id);
 }
 '@
-$files['tests\mediaApi.test.mjs'] = @'
+$apiFiles['tests\thumb.test.mjs'] = @'
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mediaFilePath, mediaKeys, mediaPath, mediaUploadHeaders, uploadProblem } from "../src/lib/mediaApi.ts";
+import sharp from "sharp";
+import { buildApp } from "../src/app.ts";
+import { sha } from "../src/auth/session.ts";
+import { memoryStore, owner } from "./helpers/memoryStore.mjs";
+import { memoryDownloads, memoryFiles, memoryMedia } from "./helpers/fileMemory.mjs";
 
-test("mediaPath builds the list address with paging, search and kind", () => {
-  assert.equal(mediaPath(1, "", "All"), "/media?page=1&limit=24&sort=-createdAt");
-  assert.equal(mediaPath(3, " logo ", "Images"), "/media?page=3&limit=24&sort=-createdAt&search=logo&kind=image");
-  assert.equal(mediaPath(0, "", "Documents"), "/media?page=1&limit=24&sort=-createdAt&kind=doc");
-  assert.equal(mediaPath(2, "a&b", "Other", 5), "/media?page=2&limit=5&sort=-createdAt&search=a%26b&kind=other");
+async function setup() {
+  const hash = (await owner()).passwordHash;
+  const mem = await memoryStore([
+    await owner({ id: "b".repeat(24), role: "Editor", email: "ed@x.com" }),
+    { id: "c".repeat(24), email: "vw@x.com", name: "Vw", role: "Viewer", passwordHash: hash },
+  ]);
+  const fm = memoryFiles();
+  const md = memoryMedia();
+  const app = await buildApp({ corsOrigins: [], logLevel: "silent" }, { ping: async () => true, store: mem.store, admin: mem.store, media: md.store, downloads: memoryDownloads().store, files: fm.store });
+  const as = (id) => {
+    const token = "t-" + id[0].repeat(30);
+    mem.sessions.set(sha(token), { userId: id, expiresAt: new Date(Date.now() + 60000) });
+    return { authorization: "Bearer " + token };
+  };
+  const editor = as("b".repeat(24));
+  const viewer = as("c".repeat(24));
+  const up = async (name, body, type = "image/png") => {
+    const r = await app.inject({ method: "POST", url: "/media", headers: { ...editor, "content-type": "application/octet-stream", "x-file-name": encodeURIComponent(name), "x-file-type": type }, payload: body });
+    return r;
+  };
+  const thumb = (id, h = viewer) => app.inject({ method: "GET", url: "/media/" + id + "/thumb", headers: h });
+  return { app, fm, up, thumb };
+}
+
+// A real 1000 x 600 picture, made on the spot.
+const big = (fmt) => sharp({ create: { width: 1000, height: 600, channels: 3, background: { r: 200, g: 60, b: 60 } } })[fmt]().toBuffer();
+
+test("thumb: a big picture comes back small, as WebP, with cache headers", async () => {
+  const { app, up, thumb } = await setup();
+  const png = await big("png");
+  const id = (await up("big.png", png)).json().media.id;
+  const r = await thumb(id);
+  assert.equal(r.statusCode, 200);
+  assert.equal(r.headers["content-type"], "image/webp");
+  assert.match(r.headers["cache-control"], /private/);
+  const meta = await sharp(r.rawPayload).metadata();
+  assert.equal(meta.format, "webp");
+  assert.ok(meta.width <= 320 && meta.height <= 320, "fits in 320 x 320");
+  assert.equal(meta.width, 320);
+  assert.equal(meta.height, 192, "keeps the shape");
+  assert.ok(r.rawPayload.length < png.length, "smaller than the original");
+  const again = await thumb(id);
+  assert.deepEqual(again.rawPayload, r.rawPayload, "same answer the second time");
+  const jpg = (await up("photo.jpg", await big("jpeg"), "image/jpeg")).json().media.id;
+  assert.equal((await thumb(jpg)).statusCode, 200);
+  await app.close();
 });
 
-test("mediaFilePath and mediaKeys", () => {
-  assert.equal(mediaFilePath("abc"), "/media/abc/file");
-  assert.deepEqual(mediaKeys.all, ["media"]);
-  assert.deepEqual(mediaKeys.list(2, "x", "Images"), ["media", "list", 2, "x", "Images"]);
+test("thumb: sign-in needed, unknown id is 404, other kinds and broken pictures are 415", async () => {
+  const { app, up, thumb } = await setup();
+  const id = (await up("a.png", await big("png"))).json().media.id;
+  assert.equal((await thumb(id, {})).statusCode, 401);
+  assert.equal((await thumb("e".repeat(24))).statusCode, 404);
+  assert.equal((await thumb("not-an-id")).statusCode, 400);
+  const pdf = (await up("doc.pdf", Buffer.from("%PDF-1.4 hello"), "application/pdf")).json().media.id;
+  assert.equal((await thumb(pdf)).statusCode, 415, "not a picture");
+  const svg = (await up("logo.svg", Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'), "image/svg+xml")).json().media.id;
+  assert.equal((await thumb(svg)).statusCode, 415, "svg is shown as the file itself");
+  const broken = (await up("broken.png", Buffer.from("not really a picture"))).json().media.id;
+  assert.equal((await thumb(broken)).statusCode, 415, "cannot be opened");
+  await app.close();
 });
 
-test("mediaUploadHeaders encodes the name, keeps octet-stream and skips an empty type", () => {
-  const h = mediaUploadHeaders("Shop Front (1).png", "image/png");
-  assert.equal(h["Content-Type"], "application/octet-stream");
-  assert.equal(decodeURIComponent(h["x-file-name"]), "Shop Front (1).png");
-  assert.equal(h["x-file-type"], "image/png");
-  assert.equal("x-file-type" in mediaUploadHeaders("a.bin", ""), false);
-  assert.equal(decodeURIComponent(mediaUploadHeaders("\u0633\u06cc\u0644.png", "")["x-file-name"]), "\u0633\u06cc\u0644.png");
-});
-
-test("uploadProblem refuses empty and too big files only", () => {
-  const MB = 1024 * 1024;
-  assert.equal(uploadProblem({ name: "a.png", size: 10 }, 25 * MB), "");
-  assert.equal(uploadProblem({ name: "a.png", size: 0 }, 25 * MB), "a.png (empty file)");
-  assert.equal(uploadProblem({ name: "big.pdf", size: 26 * MB }, 25 * MB), "big.pdf (over 25 MB)");
-  assert.equal(uploadProblem({ name: "ok.pdf", size: 25 * MB }, 25 * MB), "");
+test("thumb: a deleted picture has no thumbnail any more", async () => {
+  const { app, up, thumb } = await setup();
+  const id = (await up("gone.png", await big("png"))).json().media.id;
+  assert.equal((await thumb(id)).statusCode, 200);
+  const del = await app.inject({ method: "DELETE", url: "/media/" + id, headers: { authorization: "Bearer t-" + "b".repeat(30) } });
+  assert.equal(del.statusCode, 204);
+  assert.equal((await thumb(id)).statusCode, 404);
+  await app.close();
 });
 '@
+$admFiles = [ordered]@{}
+$admFiles['tests\mediaThumb.test.mjs'] = @'
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mediaThumbPath } from "../src/lib/mediaApi.ts";
 
-# ---- 2. page edit (checked first, written later) ----
-$pagePath = Join-Path $adm 'src\app\(dashboard)\media-library\page.tsx'
-if (-not (Test-Path -LiteralPath $pagePath)) { Write-Host ('Missing file: ' + $pagePath) -ForegroundColor Red; exit 1 }
-$page = Read-Lf $pagePath
-$pageText = $page.text
-$pageDone = $pageText.Contains('MediaLibraryApi')
-if (-not $pageDone) {
-    $impOld = 'import MediaLibrary from "@/components/MediaLibrary";'
-    $useOld = '<MediaLibrary />'
-    $impNew = $impOld + "`n" + 'import MediaLibraryApi from "@/components/MediaLibraryApi";'
-    $useNew = '{process.env.NEXT_PUBLIC_AUTH_MODE === "api" ? <MediaLibraryApi /> : <MediaLibrary />}'
-    $nImp = Count-Of $pageText $impOld
-    $nUse = Count-Of $pageText $useOld
-    if ($nImp -ne 1 -or $nUse -ne 1) {
-        Write-Host 'media-library\page.tsx does not look as expected. NOTHING was changed.' -ForegroundColor Red
-        Write-Host ('  import line found: ' + $nImp + ' time(s) (need 1)   <MediaLibrary /> found: ' + $nUse + ' time(s) (need 1)') -ForegroundColor Yellow
-        Write-Host '  Your file (send this to me):' -ForegroundColor Yellow
-        $pageText -split "`n" | ForEach-Object { Write-Host ('    ' + $_) }
-        exit 1
+test("mediaThumbPath uses the small picture, but the file itself for SVG", () => {
+  assert.equal(mediaThumbPath({ id: "abc", name: "a.png", type: "image/png" }), "/media/abc/thumb");
+  assert.equal(mediaThumbPath({ id: "abc", name: "a.JPG", type: "image/jpeg" }), "/media/abc/thumb");
+  assert.equal(mediaThumbPath({ id: "abc", name: "logo.svg", type: "image/svg+xml" }), "/media/abc/file");
+  assert.equal(mediaThumbPath({ id: "abc", name: "LOGO.SVG", type: "application/octet-stream" }), "/media/abc/file");
+  assert.equal(mediaThumbPath({ id: "abc", name: "x", type: "image/svg+xml" }), "/media/abc/file");
+});
+'@
+$admAppend = @'
+// The small picture for the grid (see GET /media/:id/thumb). SVG has no thumbnail: it is small, so the file itself is used.
+export function mediaThumbPath(m: { id: string; name: string; type?: string }): string {
+  const svg = m.type === "image/svg+xml" || m.name.toLowerCase().endsWith(".svg");
+  return svg ? mediaFilePath(m.id) : "/media/" + m.id + "/thumb";
+}
+'@
+
+# ---- 2. edits: each old text is a single line and must be found exactly once ----
+$apiEdits = @(
+    @{ find = 'import { checkContent } from "../files/sniff.ts";'; put = 'import { checkContent } from "../files/sniff.ts";
+import { forgetThumb, makeThumb } from "../files/thumb.ts";' },
+    @{ find = 'app.patch<{ Params: { id: string }; Body: { name: string } }>('; put = '// A small picture (320 px, WebP) for the grid. SVG, other kinds and broken pictures answer 415: the screen then shows
+  // its own placeholder, or the file itself for SVG.
+  app.get<{ Params: { id: string } }>("/media/:id/thumb", { preValidation: guards.signedIn, schema: { params: idParams } }, async (req, reply) => {
+    const m = await media.findMedia(req.params.id);
+    if (!m) return reply.status(404).send({ error: "File not found." });
+    if (m.kind !== "image") return reply.status(415).send({ error: "No preview for this kind of file." });
+    const out = await makeThumb(files, m.id);
+    if (out === "missing") return reply.status(404).send({ error: "File not found." });
+    if (!out) return reply.status(415).send({ error: "No preview for this picture." });
+    return reply
+      .header("content-type", "image/webp")
+      .header("content-length", out.length)
+      .header("cache-control", "private, max-age=86400")
+      .header("content-security-policy", "sandbox; default-src ''none''")
+      .send(out);
+  });
+
+  app.patch<{ Params: { id: string }; Body: { name: string } }>(' },
+    @{ find = 'await files.remove(req.params.id);'; put = 'await files.remove(req.params.id);
+    forgetThumb(req.params.id);' }
+)
+
+$admEdits = @(
+    @{ find = 'import { MEDIA_PAGE_SIZE, mediaFilePath, mediaKeys, mediaPath, mediaUploadHeaders, uploadProblem, type MediaTab } from "@/lib/mediaApi";'; put = 'import { MEDIA_PAGE_SIZE, mediaFilePath, mediaKeys, mediaPath, mediaThumbPath, mediaUploadHeaders, uploadProblem, type MediaTab } from "@/lib/mediaApi";' },
+    @{ find = 'function useFileUrl(id: string, on: boolean): string | null {'; put = 'function useFileUrl(path: string, on: boolean): string | null {' },
+    @{ find = 'apiBlob(mediaFilePath(id))'; put = 'apiBlob(path)' },
+    @{ find = '}, [id, on]);'; put = '}, [path, on]);' },
+    @{ find = 'function Thumb({ m }: { m: Media }) {'; put = 'function Thumb({ m, full = false }: { m: Media; full?: boolean }) {' },
+    @{ find = 'const url = useFileUrl(m.id, m.kind === "image");'; put = 'const url = useFileUrl(full ? mediaFilePath(m.id) : mediaThumbPath(m), m.kind === "image");' },
+    @{ find = '<Thumb key={current.id} m={current} />'; put = '<Thumb key={current.id} m={current} full />' }
+)
+
+$progRow = '| 5 | Media Library thumbnails: GET /media/:id/thumb gives a small WebP picture (320 px) for the grid, made on first use and kept in memory | Done | change45 |'
+$progNote = '- Thumbnails use the package sharp (a program part is installed with it; npm does this by itself). SVG and broken pictures have none (415). They are kept in memory only (300 pictures), so a restart makes them again.'
+
+$routesPath = Join-Path $api 'src\media\routes.ts'
+$progPath   = Join-Path $api 'PROGRESS.md'
+$apiLibPath = Join-Path $adm 'src\lib\mediaApi.ts'
+$compPath   = Join-Path $adm 'src\components\MediaLibraryApi.tsx'
+foreach ($p in @($routesPath, $progPath, $apiLibPath, $compPath)) {
+    if (-not (Test-Path -LiteralPath $p)) { Write-Host ('Missing file: ' + $p + '  (apply change43 and change44 first)') -ForegroundColor Red; exit 1 }
+}
+
+# Checks all pairs on a text. Returns the new text, or $null (and says why) when a line is not found exactly once.
+function Apply-Pairs([string]$label, [string]$text, $pairs) {
+    $out = $text
+    foreach ($p in $pairs) {
+        $n = Count-Of $out (Lf $p.find)
+        if ($n -ne 1) {
+            Write-Host ($label + ' does not look as expected. NOTHING was changed.') -ForegroundColor Red
+            Write-Host ('  this line was found ' + $n + ' time(s) (need 1):') -ForegroundColor Yellow
+            Write-Host ('    ' + ((Lf $p.find) -split "`n")[0]) -ForegroundColor Yellow
+            return $null
+        }
+        $out = $out.Replace((Lf $p.find), (Lf $p.put))
     }
-    $pageText = $pageText.Replace($impOld, $impNew).Replace($useOld, $useNew)
+    return $out
+}
+
+$routes = Read-Lf $routesPath
+$routesDone = $routes.text.Contains('makeThumb')
+$routesNew = $routes.text
+if (-not $routesDone) { $routesNew = Apply-Pairs 'src\media\routes.ts' $routes.text $apiEdits; if ($null -eq $routesNew) { exit 1 } }
+
+$comp = Read-Lf $compPath
+$compDone = $comp.text.Contains('mediaThumbPath')
+$compNew = $comp.text
+if (-not $compDone) { $compNew = Apply-Pairs 'MediaLibraryApi.tsx' $comp.text $admEdits; if ($null -eq $compNew) { exit 1 } }
+
+$lib = Read-Lf $apiLibPath
+$libDone = $lib.text.Contains('mediaThumbPath')
+$libNew = $lib.text
+if (-not $libDone) { $libNew = $lib.text.TrimEnd("`n") + "`n`n" + (Lf $admAppend).Trim("`n") + "`n" }
+
+$prog = Read-Lf $progPath
+$progDone = $prog.text.Contains('change45')
+$progNew = $prog.text
+$progOk = $true
+if (-not $progDone) {
+    # The table in PROGRESS.md may have been re-aligned by prettier (extra spaces), so the row is found with a pattern.
+    $rowMatch = [regex]::Matches($progNew, '(?m)^\|\s*9\s*\|\s*Forgot-password by email')
+    $noteAnchor = 'Tests: npm run check (typecheck + unit tests'
+    if ($rowMatch.Count -eq 1 -and (Count-Of $progNew $noteAnchor) -eq 1) {
+        $progNew = $progNew.Insert($rowMatch[0].Index, $progRow + "`n")
+        $progNew = $progNew.Replace($noteAnchor, $progNote + "`n`n" + $noteAnchor)
+    } else {
+        $progOk = $false
+        Write-Host 'PROGRESS.md has a different layout, so it will not be updated. Nothing else is affected.' -ForegroundColor Yellow
+    }
 }
 
 # ---- 3. write ----
-foreach ($rel in $files.Keys) {
-    $target = Join-Path $adm $rel
-    $dir = Split-Path -Parent $target
+foreach ($rel in $apiFiles.Keys) {
+    $t = Join-Path $api $rel
+    $dir = Split-Path -Parent $t
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
-    Write-Text $target (($files[$rel].Replace("`r`n", "`n")) + "`n") $false
-    Write-Host ('  wrote ' + $rel) -ForegroundColor Green
+    Write-Text $t ((Lf $apiFiles[$rel]) + "`n") $false
+    Write-Host ('  wrote api   ' + $rel) -ForegroundColor Green
 }
-if (-not $pageDone) { Write-Text $pagePath $pageText $page.crlf; Write-Host '  edited media-library\page.tsx' -ForegroundColor Green }
-else { Write-Host '  media-library\page.tsx already changed' -ForegroundColor Yellow }
+foreach ($rel in $admFiles.Keys) {
+    $t = Join-Path $adm $rel
+    $dir = Split-Path -Parent $t
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
+    Write-Text $t ((Lf $admFiles[$rel]) + "`n") $false
+    Write-Host ('  wrote admin ' + $rel) -ForegroundColor Green
+}
+if (-not $routesDone) { Write-Text $routesPath $routesNew $routes.crlf; Write-Host '  edited api   src\media\routes.ts' -ForegroundColor Green } else { Write-Host '  api routes.ts already changed' -ForegroundColor Yellow }
+if (-not $progDone -and $progOk) { Write-Text $progPath $progNew $prog.crlf; Write-Host '  edited api   PROGRESS.md' -ForegroundColor Green }
+if (-not $libDone)    { Write-Text $apiLibPath $libNew $lib.crlf; Write-Host '  edited admin src\lib\mediaApi.ts' -ForegroundColor Green } else { Write-Host '  admin mediaApi.ts already changed' -ForegroundColor Yellow }
+if (-not $compDone)   { Write-Text $compPath $compNew $comp.crlf; Write-Host '  edited admin src\components\MediaLibraryApi.tsx' -ForegroundColor Green } else { Write-Host '  admin MediaLibraryApi.tsx already changed' -ForegroundColor Yellow }
 
-# ---- 4. check ----
+# ---- 4. package + checks ----
+Push-Location $api
+try {
+    $pkg = [IO.File]::ReadAllText((Join-Path $api 'package.json'))
+    if ($pkg -notmatch '"sharp"') {
+        Write-Host "`nInstalling sharp (picture resizer) ..." -ForegroundColor Cyan
+        & npm install sharp
+        if ($LASTEXITCODE -ne 0) { throw 'npm install sharp failed' }
+    } else { Write-Host '  sharp is already in package.json' -ForegroundColor Yellow }
+    Write-Host "`nBackend: npm run check ..." -ForegroundColor Cyan
+    & npm run check
+    if ($LASTEXITCODE -ne 0) { throw 'backend npm run check failed' }
+}
+finally { Pop-Location }
 Push-Location $adm
 try {
-    Write-Host "`nRunning typecheck ..." -ForegroundColor Cyan
+    Write-Host "`nAdmin: typecheck and tests ..." -ForegroundColor Cyan
     & npm run typecheck
-    if ($LASTEXITCODE -ne 0) { throw 'npm run typecheck failed' }
-    Write-Host "`nRunning tests ..." -ForegroundColor Cyan
+    if ($LASTEXITCODE -ne 0) { throw 'admin typecheck failed' }
     & npm test
-    if ($LASTEXITCODE -ne 0) { throw 'npm test failed' }
+    if ($LASTEXITCODE -ne 0) { throw 'admin tests failed' }
 }
 finally { Pop-Location }
 
-Write-Host "`nDone. Media Library uses the backend when NEXT_PUBLIC_AUTH_MODE=api." -ForegroundColor Green
-Write-Host 'Try it: start saleproof-api, then in saleproof-admin run  npm run dev  and open /media-library (sign in as an Editor or Owner to upload).' -ForegroundColor Cyan
+Write-Host "`nDone. The Media Library grid now loads small pictures." -ForegroundColor Green
+Write-Host 'Restart saleproof-api (npm run dev) so the new route is loaded, then open /media-library in the admin.' -ForegroundColor Cyan

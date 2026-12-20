@@ -24,7 +24,8 @@
     "@fastify/under-pressure": "^9.2.2",
     "fastify": "^5.12.10",
     "file-type": "^22.4.0",
-    "mongoose": "^9.13.6"
+    "mongoose": "^9.13.6",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

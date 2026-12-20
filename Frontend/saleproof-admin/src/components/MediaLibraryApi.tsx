@@ -11,7 +11,7 @@ import MiniStat from "@/components/MiniStat";
 import { useEscape } from "@/lib/a11y";
 import { apiBlob, apiUpload } from "@/lib/apiFiles";
 import { MAX_BYTES, extOf, formatSize, tone, type Media } from "@/lib/media";
-import { MEDIA_PAGE_SIZE, mediaFilePath, mediaKeys, mediaPath, mediaUploadHeaders, uploadProblem, type MediaTab } from "@/lib/mediaApi";
+import { MEDIA_PAGE_SIZE, mediaFilePath, mediaKeys, mediaPath, mediaThumbPath, mediaUploadHeaders, uploadProblem, type MediaTab } from "@/lib/mediaApi";
 import { useApiMutation, useApiQuery } from "@/lib/queries";
 import { useAutoDismiss } from "@/lib/useAutoDismiss";
 import { useDebounce } from "@/lib/useDebounce";
@@ -30,13 +30,13 @@ type ListRes = {
 };
 
 // Reads one stored picture and gives a temporary link for <img>. The link is released when the picture goes away.
-function useFileUrl(id: string, on: boolean): string | null {
+function useFileUrl(path: string, on: boolean): string | null {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     if (!on) return;
     let alive = true;
     let made: string | null = null;
-    apiBlob(mediaFilePath(id))
+    apiBlob(path)
       .then((b) => {
         if (!alive) return;
         made = URL.createObjectURL(b);
@@ -49,13 +49,13 @@ function useFileUrl(id: string, on: boolean): string | null {
       alive = false;
       if (made) URL.revokeObjectURL(made);
     };
-  }, [id, on]);
+  }, [path, on]);
   return url;
 }
 
 // key={m.id} where it is used, so a new file always starts clean.
-function Thumb({ m }: { m: Media }) {
-  const url = useFileUrl(m.id, m.kind === "image");
+function Thumb({ m, full = false }: { m: Media; full?: boolean }) {
+  const url = useFileUrl(full ? mediaFilePath(m.id) : mediaThumbPath(m), m.kind === "image");
   if (m.kind === "image" && url) {
     // eslint-disable-next-line @next/next/no-img-element
     return <img src={url} alt={m.name} className="media-img" loading="lazy" decoding="async" />;
@@ -275,7 +275,7 @@ export default function MediaLibraryApi() {
           {current ? (
             <>
               <div className="media-preview">
-                <Thumb key={current.id} m={current} />
+                <Thumb key={current.id} m={current} full />
               </div>
               <strong className="media-fname">{current.name}</strong>
               <dl className="media-info">

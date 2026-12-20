@@ -23,6 +23,7 @@ Updated by each change script. Status is only marked Done after tests passed.
 | 8   | Public read API for saleproof-client: GET /public/site (live content, theme, features, ads for a shop)                                                                                          | Done (part)   | change40            |
 | 8   | Public read API: GET /public/shops/:sub, /public/shops/:sub/data, /public/downloads, /public/downloads/:id/file                                                                                 | Done          | change41            |
 | 5   | Media Library upload check: the real bytes must match the name (png, jpg, gif, webp, pdf); programs and web pages in disguise are refused; the real type replaces the one the browser sent      | Done          | change43            |
+| 5   | Media Library thumbnails: GET /media/:id/thumb gives a small WebP picture (320 px) for the grid, made on first use and kept in memory                                                           | Done          | change45            |
 | 9   | Forgot-password by email (needs the email service from Integrations)                                                                                                                            | Todo          |                     |
 
 Known limits right now
@@ -47,5 +48,7 @@ Known limits right now
 - Public shop routes show only shops that are live; a paused, pending or unknown shop is a plain 404. Shop data is shown only when its data set is published. Public downloads show only published and switched-on items, and the page can be hidden with the Downloads page switch in Feature Toggles. Download files are served by this API (the client site does not need them in its public folder). Visitors are limited to 30 file downloads a minute per address.
 
 - Media Library checks the first bytes of every upload (package file-type). Downloads are not checked this way, because programs (exe) are allowed there.
+
+- Thumbnails use the package sharp (a program part is installed with it; npm does this by itself). SVG and broken pictures have none (415). They are kept in memory only (300 pictures), so a restart makes them again.
 
 Tests: npm run check (typecheck + unit tests, no database needed). npm run test:db (real database, temporary database that is deleted).

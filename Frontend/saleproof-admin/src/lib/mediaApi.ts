@@ -39,3 +39,9 @@ export function uploadProblem(file: { name: string; size: number }, maxBytes: nu
   if (file.size > maxBytes) return file.name + " (over " + Math.round(maxBytes / (1024 * 1024)) + " MB)";
   return "";
 }
+
+// The small picture for the grid (see GET /media/:id/thumb). SVG has no thumbnail: it is small, so the file itself is used.
+export function mediaThumbPath(m: { id: string; name: string; type?: string }): string {
+  const svg = m.type === "image/svg+xml" || m.name.toLowerCase().endsWith(".svg");
+  return svg ? mediaFilePath(m.id) : "/media/" + m.id + "/thumb";
+}
