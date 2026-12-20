@@ -11,6 +11,17 @@ export const keys = {
     summary: ["users", "summary"] as const,
   },
   permissions: ["permissions"] as const,
+  content: ["content"] as const,
+  publish: {
+    all: ["publish"] as const,
+    pending: ["publish", "pending"] as const,
+    history: ["publish", "history"] as const,
+  },
+  shops: {
+    all: ["shops"] as const,
+    list: (page: number, q = "", status = "") => ["shops", "list", page, q, status] as const,
+    check: (sub: string, exceptId = "") => ["shops", "check", sub, exceptId] as const,
+  },
 };
 
 // keepPrevious: while the next page loads, keep showing the last one instead of an empty table.
