@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import type { Readable } from "node:stream";
 import type { FileStorage } from "../files/storage.ts";
 import { cleanFileName, extOf, newId } from "../files/id.ts";
+import { checkContent } from "../files/sniff.ts";
 import type { Guards } from "../http/guard.ts";
 import { pageMeta, pageQuerySchema } from "../http/page.ts";
 import type { MediaKind, MediaRecord, MediaStore } from "./store.ts";
@@ -25,7 +26,16 @@ const day = (d: Date | null) => (d ? d.toLocaleDateString("en-GB", { day: "2-dig
 
 // Same shape the Media Library screen uses (id, name, size, kind, date) plus a link to the file.
 function view(m: MediaRecord) {
-  return { id: m.id, name: m.name, type: m.type, kind: m.kind, size: m.size, date: day(m.createdAt), createdAt: m.createdAt ? m.createdAt.toISOString() : null, url: "/media/" + m.id + "/file" };
+  return {
+    id: m.id,
+    name: m.name,
+    type: m.type,
+    kind: m.kind,
+    size: m.size,
+    date: day(m.createdAt),
+    createdAt: m.createdAt ? m.createdAt.toISOString() : null,
+    url: "/media/" + m.id + "/file",
+  };
 }
 
 export async function mediaRoutes(app: FastifyInstance, media: MediaStore, files: FileStorage, guards: Guards): Promise<void> {
@@ -59,20 +69,25 @@ export async function mediaRoutes(app: FastifyInstance, media: MediaStore, files
     const f = m ? await files.open(m.id) : null;
     if (!m || !f) return reply.status(404).send({ error: "File not found." });
     const inline = m.kind === "image" || m.type === "application/pdf";
-    return reply
-      .header("content-type", m.type)
-      .header("content-length", f.size)
-      .header("content-disposition", (inline ? "inline" : "attachment") + "; filename*=UTF-8''" + encodeURIComponent(m.name))
-      // A picture such as an SVG may hold scripts. This stops them from running if the file is opened directly.
-      .header("content-security-policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'")
-      .send(f.stream);
+    return (
+      reply
+        .header("content-type", m.type)
+        .header("content-length", f.size)
+        .header("content-disposition", (inline ? "inline" : "attachment") + "; filename*=UTF-8''" + encodeURIComponent(m.name))
+        // A picture such as an SVG may hold scripts. This stops them from running if the file is opened directly.
+        .header("content-security-policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'")
+        .send(f.stream)
+    );
   });
 
   app.patch<{ Params: { id: string }; Body: { name: string } }>(
     "/media/:id",
     {
       preValidation: guards.editor,
-      schema: { params: idParams, body: { type: "object", required: ["name"], additionalProperties: false, properties: { name: { type: "string", minLength: 1, maxLength: 120 } } } },
+      schema: {
+        params: idParams,
+        body: { type: "object", required: ["name"], additionalProperties: false, properties: { name: { type: "string", minLength: 1, maxLength: 120 } } },
+      },
     },
     async (req, reply) => {
       const name = cleanFileName(encodeURIComponent(req.body.name));
@@ -113,7 +128,13 @@ export async function mediaRoutes(app: FastifyInstance, media: MediaStore, files
         if (size === null) return reply.status(413).send({ error: "The file is too big (largest is 25 MB)." });
         if (size === 0) return reply.status(400).send({ error: "The file is empty." });
         try {
-          const m = await media.createMedia({ id, name, type, kind: kindOf(name, type), size, by: req.user?.email ?? "unknown" });
+          const looked = await checkContent(files, id, name);
+          if (!looked.ok) {
+            await files.remove(id);
+            return reply.status(400).send({ error: looked.error });
+          }
+          const realType = looked.type ?? type;
+          const m = await media.createMedia({ id, name, type: realType, kind: kindOf(name, realType), size, by: req.user?.email ?? "unknown" });
           return reply.status(201).send({ media: view(m) });
         } catch (err) {
           await files.remove(id);
