@@ -26,7 +26,7 @@ export default async function FormRoute({
   const { shop, dataset } = found;
   const cfg = CFG[dataset.layout];
   if (!cfg.form || cfg.form.slug !== slug) notFound();
-  const site = await loadSite();
+  const site = await loadSite(shop.id);
   if (cfg.cart && !feature(site, "ordering", true)) notFound();
   const totalLabel = tr(site, await getLang(site), "billing.total", "Total");
 
@@ -37,7 +37,9 @@ export default async function FormRoute({
 
   return (
     <ShopFrame shop={shop} dataset={dataset}>
-      <Link href={"/s/" + shop.sub} className="back">&larr; Back to {cfg.nav}</Link>
+      <Link href={"/s/" + shop.sub} className="back">
+        &larr; Back to {cfg.nav}
+      </Link>
       <h1>{cfg.form.title}</h1>
       <FormPage
         sub={shop.sub}

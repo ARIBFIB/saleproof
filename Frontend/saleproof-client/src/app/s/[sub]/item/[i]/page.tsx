@@ -33,18 +33,17 @@ export default async function ItemPage({ params }: { params: Promise<{ sub: stri
   const img = cfg.image && dataset.map[cfg.image] ? slot(row, dataset.map, cfg.image, 400) : "";
   const phone = cfg.call ? slot(row, dataset.map, cfg.call) : "";
   const keys = Object.keys(row);
-  const site = await loadSite();
+  const site = await loadSite(shop.id);
   const detailAd = feature(site, "ad-detail", true) ? pickAd(site, shop.id, "detail") : null;
   const ordering = feature(site, "ordering", true);
 
   return (
     <ShopFrame shop={shop} dataset={dataset}>
-      <Link href={"/s/" + shop.sub} className="back">&larr; Back to {cfg.nav}</Link>
+      <Link href={"/s/" + shop.sub} className="back">
+        &larr; Back to {cfg.nav}
+      </Link>
       <div className="detail">
-        {isImage(img) ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={img} alt="" className="pic" />
-        ) : null}
+        {isImage(img) ? <img src={img} alt="" className="pic" /> : null}
         <div className="info">
           <h1>{title}</h1>
           <div>
@@ -57,14 +56,24 @@ export default async function ItemPage({ params }: { params: Promise<{ sub: stri
           </div>
           <div className="actions">
             {cfg.cart ? (
-              ordering ? <AddToCart sub={shop.sub} id={ids[idx]} label={cfg.action ?? "Add to cart"} cartHref={"/s/" + shop.sub + "/cart"} /> : null
+              ordering ? (
+                <AddToCart sub={shop.sub} id={ids[idx]} label={cfg.action ?? "Add to cart"} cartHref={"/s/" + shop.sub + "/cart"} />
+              ) : null
             ) : cfg.form ? (
               <Link href={"/s/" + shop.sub + "/form/" + cfg.form.slug + "?item=" + ids[idx]} className="btn btn-primary">
                 {cfg.action ?? cfg.form.title}
               </Link>
             ) : null}
-            {phone && !cfg.form ? <a href={"tel:" + phone.replace(/[^+\d]/g, "")} className="btn btn-primary">{cfg.action ?? "Call"}</a> : null}
-            {phone && cfg.form ? <a href={"tel:" + phone.replace(/[^+\d]/g, "")} className="btn">Call</a> : null}
+            {phone && !cfg.form ? (
+              <a href={"tel:" + phone.replace(/[^+\d]/g, "")} className="btn btn-primary">
+                {cfg.action ?? "Call"}
+              </a>
+            ) : null}
+            {phone && cfg.form ? (
+              <a href={"tel:" + phone.replace(/[^+\d]/g, "")} className="btn">
+                Call
+              </a>
+            ) : null}
           </div>
         </div>
       </div>

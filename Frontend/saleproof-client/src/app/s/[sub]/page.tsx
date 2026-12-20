@@ -40,13 +40,21 @@ export default async function ShopPage({ params }: { params: Promise<{ sub: stri
       </ShopFrame>
     );
   }
-  const site = await loadSite();
+  const site = await loadSite(shop.id);
   const inlineAd = feature(site, "ad-list", true) ? pickAd(site, shop.id, "inline") : null;
   return (
     <ShopFrame shop={shop} dataset={dataset}>
       <h1>{CFG[dataset.layout].nav}</h1>
       <p className="muted">{dataset.name}</p>
-      <ItemList sub={shop.sub} ids={rowIds(dataset.rows)} layout={dataset.layout} map={dataset.map} rows={dataset.rows} inlineAd={inlineAd} showSearch={feature(site, "shop-search", true)} />
+      <ItemList
+        sub={shop.sub}
+        ids={rowIds(dataset.rows)}
+        layout={dataset.layout}
+        map={dataset.map}
+        rows={dataset.rows}
+        inlineAd={inlineAd}
+        showSearch={feature(site, "shop-search", true)}
+      />
     </ShopFrame>
   );
 }

@@ -15,7 +15,7 @@ export default async function CartPage({ params }: { params: Promise<{ sub: stri
   if (!found || !found.dataset || found.shop.status !== "live") notFound();
   const { shop, dataset } = found;
   const cfg = CFG[dataset.layout];
-  const site = await loadSite();
+  const site = await loadSite(shop.id);
   if (!cfg.cart || !cfg.form || !feature(site, "ordering", true)) notFound();
   const totalLabel = tr(site, await getLang(site), "billing.total", "Total");
 

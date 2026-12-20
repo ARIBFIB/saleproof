@@ -1,4 +1,4 @@
-import type { Dataset, Layout, Row, Shop } from "@/lib/types";
+import type { Ad, AdSlot, Dataset, Layout, Row, Settings, Shop, ThemeCfg } from "@/lib/types";
 
 // Reads one shop and its published data from the SaleProof API (GET /public/shops/:sub and /public/shops/:sub/data).
 // The API only answers for LIVE shops and PUBLISHED data, so whatever it returns is safe to show.
@@ -50,5 +50,79 @@ export async function fetchPublicShop(base: string, sub: string, doFetch: Fetche
     return { state: "found", found: { shop, dataset: toDataset(await dr.json(), shop.id) } };
   } catch {
     return { state: "down" };
+  }
+}
+// ---------------------------------------------------------------------------
+// Site settings (theme, texts, switches, ads) from GET /public/site[?shop=<id>].
+// Only published (live) values come back. The API already hides ads that are paused, out of date,
+// aimed at another shop, or whose slot is switched off in Feature Toggles.
+// ---------------------------------------------------------------------------
+
+export type LiveSite = { settings: Settings; ads: Ad[] };
+
+const AD_SLOTS: readonly string[] = ["top", "inline", "detail"];
+
+export function toSettings(body: unknown): Settings {
+  const b = isObj(body) ? body : {};
+  const settings: Settings = {};
+  if (isObj(b.theme)) {
+    const t = b.theme;
+    const theme: Partial<ThemeCfg> = {};
+    if (typeof t.primary === "string") theme.primary = t.primary;
+    if (typeof t.radius === "number") theme.radius = t.radius;
+    if (t.font === "sans" || t.font === "serif" || t.font === "mono") theme.font = t.font;
+    if (t.mode === "light" || t.mode === "dark" || t.mode === "system") theme.mode = t.mode;
+    if (typeof t.logo === "string" || t.logo === null) theme.logo = t.logo;
+    settings.theme = theme;
+  }
+  if (isObj(b.content)) {
+    const content: Record<string, { en: string; ur: string }> = {};
+    for (const [k, v] of Object.entries(b.content)) if (isObj(v) && typeof v.en === "string" && typeof v.ur === "string") content[k] = { en: v.en, ur: v.ur };
+    settings.content = content;
+  }
+  if (isObj(b.features)) {
+    const features: Record<string, boolean> = {};
+    for (const [k, v] of Object.entries(b.features)) if (typeof v === "boolean") features[k] = v;
+    settings.features = features;
+  }
+  return settings;
+}
+
+export function toAds(body: unknown): Ad[] {
+  const list = isObj(body) && Array.isArray(body.ads) ? body.ads : [];
+  const out: Ad[] = [];
+  for (const a of list) {
+    if (!isObj(a) || typeof a.slot !== "string" || !AD_SLOTS.includes(a.slot) || !str(a.id)) continue;
+    out.push({
+      id: str(a.id),
+      title: str(a.title),
+      text: str(a.text),
+      image: str(a.image),
+      link: str(a.link),
+      slot: a.slot as AdSlot,
+      target: [],
+      start: "",
+      end: "",
+      active: true,
+    });
+  }
+  return out;
+}
+
+// null when the API cannot be reached or answers with an error (the caller then keeps the exported file).
+export async function fetchPublicSite(base: string, shopId?: string, doFetch: Fetcher = fetch, timeoutMs = 4000): Promise<LiveSite | null> {
+  const query = shopId && /^[A-Za-z0-9_-]{1,40}$/.test(shopId) ? "?shop=" + encodeURIComponent(shopId) : "";
+  try {
+    const r = await doFetch(base + "/public/site" + query, {
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(timeoutMs),
+      next: { revalidate: 30 },
+    } as RequestInit);
+    if (!r.ok) return null;
+    const body: unknown = await r.json();
+    if (!isObj(body)) return null;
+    return { settings: toSettings(body), ads: toAds(body) };
+  } catch {
+    return null;
   }
 }

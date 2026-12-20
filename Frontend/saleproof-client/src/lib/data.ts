@@ -2,7 +2,7 @@ import { cache } from "react";
 import { promises as fs } from "fs";
 import path from "path";
 import type { Dataset, Shop, SiteData } from "@/lib/types";
-import { fetchPublicShop } from "@/lib/publicApi";
+import { fetchPublicShop, fetchPublicSite } from "@/lib/publicApi";
 
 const EMPTY: SiteData = { generated: "", baseDomain: "getsaleproof.com", shops: [], datasets: {}, assign: {} };
 
@@ -32,7 +32,14 @@ async function readSite(): Promise<SiteData> {
 }
 
 // cache(): inside one page request, all calls share one result.
-export const loadSite = cache(readSite);
+// The shop list and downloads still come from the exported file. When the API is set, the theme, texts, switches and ads
+// are the published ones from the API (and replace the ones in the file). Pass the shop id to get ads aimed at that shop.
+export const loadSite = cache(async (shopId?: string): Promise<SiteData> => {
+  const file = await readSite();
+  if (!API) return file;
+  const live = await fetchPublicSite(API, shopId);
+  return live ? { ...file, settings: live.settings, ads: live.ads } : file;
+});
 
 export type Found = { shop: Shop; dataset: Dataset | null };
 
