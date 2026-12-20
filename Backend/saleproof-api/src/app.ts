@@ -3,6 +3,7 @@ import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
 import { registerPerformance } from "./http/performance.ts";
 import { createPublicCache } from "./http/cache.ts";
+import { intFrom } from "./envNumber.ts";
 import Fastify, { type FastifyError } from "fastify";
 import { adminRoutes } from "./admin/routes.ts";
 import { dataRoutes } from "./data/routes.ts";
@@ -56,7 +57,7 @@ export async function buildApp(config: Pick<Config, "corsOrigins" | "logLevel">,
 
   await app.register(helmet);
   await app.register(cors, { origin: config.corsOrigins, methods: ["GET", "POST", "PUT", "PATCH", "DELETE"] });
-  await app.register(rateLimit, { max: 200, timeWindow: "1 minute" });
+  await app.register(rateLimit, { max: intFrom(process.env.RATE_LIMIT_MAX, 200, 1, 100_000_000), timeWindow: "1 minute" });
 
   // One place for all errors. Details of server errors go to the log, not to the visitor.
   app.setErrorHandler((err: FastifyError, req, reply) => {

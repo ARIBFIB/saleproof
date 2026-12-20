@@ -1,17 +1,16 @@
-# change43.ps1 - Backend speed 2: memory cache for the public read API  +  old backup copies removed
+# change44.ps1 - Backend speed 3: faster Overview, load test (autocannon), rate limit you can set
 #
-# 1. Cache (Backend\saleproof-api, no new package):
-#    saleproof-client reads /public/site, /public/shops/:sub, /public/shops/:sub/data and /public/downloads all day.
-#    Now the answer is kept in memory for 15 seconds, and visitors who ask at the same moment share ONE database read.
-#    Any successful change made through the API (publish, edit, rollback ...) empties the cache at once,
-#    so edits still show immediately. Set PUBLIC_CACHE_SECONDS=0 in .env to switch it off (max 600).
-#    Needs change42 first (it adds src\http\performance.ts).
+# What it does (Backend\saleproof-api):
+#   1. GET /overview asked the database one thing after another (4 counts + one read per settings page).
+#      Now everything is asked at the same time, so the Overview waits for the slowest one, not for the sum.
+#      The answer is exactly the same as before.
+#   2. npm run load : a load test with autocannon (developer tool only, never part of the running API).
+#      It prints requests per second and latency (p50 / p97.5 / p99) for /health, /public/site, /public/downloads,
+#      and, when you give them, a shop's data and /overview.  Use it before and after a change to see the difference.
+#   3. RATE_LIMIT_MAX in .env (default stays 200 per minute per address). A load test from one PC would otherwise be
+#      stopped by the rate limit (429) after 200 requests. Never set it high on a real server.
 #
-# 2. Backups: this script makes NO backup copies, and it deletes the old ones:
-#    every  .backup  folder and every  *.bak  file inside Frontend\* and Backend\* (not node_modules).
-#    (The Backup & Restore screen / API for site data is a different thing and is NOT touched.)
-#
-# Safe to run twice. If a file does not look as expected, NOTHING is changed.
+# No backup copies are made. Safe to run twice. If a file does not look as expected, NOTHING is changed.
 # Run:  powershell -ExecutionPolicy Bypass -File .\change.ps1
 
 $ErrorActionPreference = 'Stop'
@@ -31,7 +30,6 @@ foreach ($start in @($here, (Get-Location).Path)) {
 }
 if (-not $api) { Write-Host 'Could not find Backend\saleproof-api. Put this script inside the Code2 folder.' -ForegroundColor Red; exit 1 }
 Write-Host ('Backend: ' + $api) -ForegroundColor Cyan
-$root = Split-Path -Parent (Split-Path -Parent $api)
 
 function Lf([string]$s) { return $s.Replace("`r`n", "`n") }
 function Read-Lf([string]$path) {
@@ -49,22 +47,15 @@ function Count-Of([string]$text, [string]$part) {
 }
 function Fail([string]$msg) { Write-Host $msg -ForegroundColor Red; exit 1 }
 
-# ---- 1. read and check everything first ----
-$files = @{
-    app    = Join-Path $api 'src\app.ts'
-    pub    = Join-Path $api 'src\public\routes.ts'
-    site   = Join-Path $api 'src\site\publicRoutes.ts'
-    server = Join-Path $api 'src\server.ts'
-}
-foreach ($k in $files.Keys) { if (-not (Test-Path -LiteralPath $files[$k])) { Fail ('Missing file: ' + $files[$k]) } }
-$app = Read-Lf $files.app
-$pub = Read-Lf $files.pub
-$site = Read-Lf $files.site
-$server = Read-Lf $files.server
+# ---- 1. check everything first ----
+$appPath = Join-Path $api 'src\app.ts'
+$ovPath = Join-Path $api 'src\overview\routes.ts'
+$pkgPath = Join-Path $api 'package.json'
+foreach ($p in @($appPath, $ovPath, $pkgPath)) { if (-not (Test-Path -LiteralPath $p)) { Fail ('Missing file: ' + $p) } }
+$app = Read-Lf $appPath
+$ov = Read-Lf $ovPath
+if (-not $app.text.Contains('registerPerformance(app)')) { Fail 'Run change42 and change43 first. Nothing changed.' }
 
-if (-not $app.text.Contains('registerPerformance(app)')) { Fail 'Run change42 first (src\app.ts has no registerPerformance). Nothing changed.' }
-
-# each edit: file text, search text, replacement text
 $edits = New-Object System.Collections.ArrayList
 function Add-Edit($doc, [string]$name, [string]$find, [string]$replace) {
     $f = Lf $find
@@ -72,321 +63,266 @@ function Add-Edit($doc, [string]$name, [string]$find, [string]$replace) {
     [void]$edits.Add(@{ doc = $doc; find = $f; replace = (Lf $replace) })
 }
 
-if (-not $app.text.Contains('createPublicCache')) {
-    Add-Edit $app 'app.ts import' 'import { registerPerformance } from "./http/performance.ts";' ('import { registerPerformance } from "./http/performance.ts";' + "`n" + 'import { createPublicCache } from "./http/cache.ts";')
-    Add-Edit $app 'app.ts Deps' 'history?: HistoryStore };' 'history?: HistoryStore; publicCacheSeconds?: number };'
-    Add-Edit $app 'app.ts hook' '  await registerPerformance(app);' @'
-  await registerPerformance(app);
-
-  // A few seconds of memory for what saleproof-client reads. Any successful change made through the API empties it at once.
-  const publicCache = createPublicCache({ seconds: deps.publicCacheSeconds ?? 0 });
-  app.addHook("onResponse", async (req, reply) => {
-    const changes = req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS";
-    if (changes && reply.statusCode < 400 && !req.url.startsWith("/auth/")) publicCache.clear();
-  });
-'@
-    Add-Edit $app 'app.ts site routes' '      await publicRoutes(app, site);' '      await publicRoutes(app, site, publicCache);'
-    Add-Edit $app 'app.ts public routes' 'await publicApiRoutes(app, { shops: deps.shops, datasets: deps.datasets, downloads: deps.downloads, files: deps.files, site: deps.site });' 'await publicApiRoutes(app, { shops: deps.shops, datasets: deps.datasets, downloads: deps.downloads, files: deps.files, site: deps.site, cache: publicCache });'
+if (-not $app.text.Contains('RATE_LIMIT_MAX')) {
+    Add-Edit $app 'app.ts import' 'import { createPublicCache } from "./http/cache.ts";' ('import { createPublicCache } from "./http/cache.ts";' + "`n" + 'import { intFrom } from "./envNumber.ts";')
+    Add-Edit $app 'app.ts rate limit' '  await app.register(rateLimit, { max: 200, timeWindow: "1 minute" });' '  await app.register(rateLimit, { max: intFrom(process.env.RATE_LIMIT_MAX, 200, 1, 100_000_000), timeWindow: "1 minute" });'
 }
-if (-not $pub.text.Contains('PublicCache')) {
-    Add-Edit $pub 'public\routes.ts import' 'import type { ShopStore } from "../shops/store.ts";' ('import type { ShopStore } from "../shops/store.ts";' + "`n" + 'import type { PublicCache } from "../http/cache.ts";')
-    Add-Edit $pub 'public\routes.ts deps' 'files?: FileStorage; site?: SiteStore };' 'files?: FileStorage; site?: SiteStore; cache?: PublicCache };'
-    Add-Edit $pub 'public\routes.ts destructure' '  const { shops, datasets, downloads, files, site } = deps;' @'
-  const { shops, datasets, downloads, files, site, cache } = deps;
-  // Short memory cache (see http/cache.ts). Without one, every call goes straight to the database, as before.
-  const cached = <T>(key: string, load: () => Promise<T>, big = false): Promise<T> => (cache ? cache.get(key, load, big) : load());
-'@
-    Add-Edit $pub 'public\routes.ts liveShop' @'
-    const liveShop = async (sub: string) => {
-      const s = await shops.findShopBySub(sub.toLowerCase());
-      return s && s.status === "live" ? s : null;
-    };
+if (-not $ov.text.Contains('Promise.all')) {
+    Add-Edit $ov 'overview\routes.ts' @'
+    const out: Record<string, unknown> = {};
+    let waiting = 0;
+    if (deps.shops) out.shops = await deps.shops.countByStatus();
+    if (deps.datasets) {
+      const s = await deps.datasets.stats();
+      out.datasets = s;
+      waiting += s.drafts;
+    }
+    if (deps.media) out.media = await deps.media.stats();
+    if (deps.downloads) {
+      const s = await deps.downloads.stats();
+      out.downloads = s;
+      waiting += s.drafts;
+    }
+    if (deps.site) {
+      for (const id of KIND_IDS) if (KINDS[id].pending((await deps.site.getDoc(id)).draft)) waiting++;
+    }
+    out.waitingToPublish = waiting;
+    return out;
 '@ @'
-    const liveShop = (sub: string) =>
-      cached("shop:" + sub.toLowerCase(), async () => {
-        const s = await shops.findShopBySub(sub.toLowerCase());
-        return s && s.status === "live" ? s : null;
-      });
+    const site = deps.site;
+    // Everything is asked at the same time, so the screen waits for the slowest answer, not for the sum of them.
+    const [shops, datasets, media, downloads, docs] = await Promise.all([
+      deps.shops ? deps.shops.countByStatus() : undefined,
+      deps.datasets ? deps.datasets.stats() : undefined,
+      deps.media ? deps.media.stats() : undefined,
+      deps.downloads ? deps.downloads.stats() : undefined,
+      site ? Promise.all(KIND_IDS.map((id) => site.getDoc(id))) : undefined,
+    ]);
+    const out: Record<string, unknown> = {};
+    let waiting = 0;
+    if (shops) out.shops = shops;
+    if (datasets) {
+      out.datasets = datasets;
+      waiting += datasets.drafts;
+    }
+    if (media) out.media = media;
+    if (downloads) {
+      out.downloads = downloads;
+      waiting += downloads.drafts;
+    }
+    if (docs) KIND_IDS.forEach((id, i) => { if (KINDS[id].pending(docs[i]?.draft)) waiting++; });
+    out.waitingToPublish = waiting;
+    return out;
 '@
-    Add-Edit $pub 'public\routes.ts data set' '        const d = s?.datasetId ? await datasets.findDataset(s.datasetId) : null;' @'
-        const dsId = s?.datasetId ?? null;
-        const d = dsId ? await cached("dataset:" + dsId, () => datasets.findDataset(dsId), true) : null;
-'@
-    Add-Edit $pub 'public\routes.ts page switch' '    const pageOn = async () => (site ? withDefaults((await site.getDoc("features")).live).downloads : true);' '    const pageOn = async () => (site ? withDefaults((await cached("doc:features", () => site.getDoc("features"))).live).downloads : true);'
-    Add-Edit $pub 'public\routes.ts downloads' '      const items = (await downloads.listLive())' '      const items = (await cached("downloads:live", () => downloads.listLive()))'
-}
-if (-not $site.text.Contains('PublicCache')) {
-    Add-Edit $site 'site\publicRoutes.ts import' 'import type { SiteStore } from "./store.ts";' ('import type { SiteStore } from "./store.ts";' + "`n" + 'import type { PublicCache } from "../http/cache.ts";')
-    Add-Edit $site 'site\publicRoutes.ts signature' 'export async function publicRoutes(app: FastifyInstance, site: SiteStore): Promise<void> {' 'export async function publicRoutes(app: FastifyInstance, site: SiteStore, cache?: PublicCache): Promise<void> {'
-    Add-Edit $site 'site\publicRoutes.ts docs' '["content", "theme", "features", "ads"].map((k) => site.getDoc(k))' '["content", "theme", "features", "ads"].map((k) => (cache ? cache.get("doc:" + k, () => site.getDoc(k)) : site.getDoc(k)))'
-}
-if (-not $server.text.Contains('publicCacheSeconds')) {
-    Add-Edit $server 'server.ts import' 'import { parseSecretsKey } from "./integrations/secrets.ts";' ('import { parseSecretsKey } from "./integrations/secrets.ts";' + "`n" + 'import { intFrom } from "./envNumber.ts";')
-    Add-Edit $server 'server.ts option' 'history: mongoHistoryStore });' 'history: mongoHistoryStore, publicCacheSeconds: intFrom(process.env.PUBLIC_CACHE_SECONDS, 15, 0, 600) });'
 }
 
 # ---- 2. new files ----
-$cacheTs = @'
-// A very small memory cache for what saleproof-client reads (shops, data sets, live site settings).
-// - An entry lives for a few seconds, so many visitors cost one database read instead of hundreds.
-// - Visitors who ask at the same moment share one database read.
-// - Any change made through the API calls clear(), so an edit shows up at once, not after the time runs out.
-// - "big" entries (whole data sets) have their own, smaller limit so memory stays small.
-// It lives inside one server process. With several processes, an edit can take up to the cache time to show on the others.
+$loadTest = @'
+// Load test for the API (autocannon). Start the API first (npm run dev), then in another window:  npm run load
+//
+// For a fair test start the API with a high rate limit, because one PC would hit the normal limit (429) after 200 requests:
+//   $env:RATE_LIMIT_MAX = "1000000"; npm run dev
+// Compare with and without the public cache:  $env:PUBLIC_CACHE_SECONDS = "0"  (off)  or  "15"  (on, the default)
+//
+// Settings (all optional, environment variables):
+//   LOAD_URL          where the API runs (default http://127.0.0.1:4000, only this PC unless LOAD_ALLOW_REMOTE=1)
+//   LOAD_SECONDS      how long each address is tested (default 10)
+//   LOAD_CONNECTIONS  visitors at the same time (default 50)
+//   LOAD_SHOP         the subdomain of a LIVE shop, to also test its published data
+//   LOAD_TOKEN        an admin session token, to also test /overview
+import autocannon from "autocannon";
 
-export type PublicCache = {
-  get<T>(key: string, load: () => Promise<T>, big?: boolean): Promise<T>;
-  clear(): void;
-  size(): number;
-};
+function num(text, fallback, min, max) {
+  const n = Number(text);
+  return text !== undefined && text !== "" && Number.isInteger(n) && n >= min && n <= max ? n : fallback;
+}
 
-export type CacheOptions = { seconds: number; max?: number; maxBig?: number; now?: () => number };
+const base = (process.env.LOAD_URL ?? "http://127.0.0.1:4000").replace(/\/+$/, "");
+const seconds = num(process.env.LOAD_SECONDS, 10, 1, 120);
+const connections = num(process.env.LOAD_CONNECTIONS, 50, 1, 500);
+const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(base);
+if (!isLocal && process.env.LOAD_ALLOW_REMOTE !== "1") {
+  console.error("Refused: " + base + " is not this PC. A load test can knock a real server over. Set LOAD_ALLOW_REMOTE=1 only if you own it.");
+  process.exit(1);
+}
 
-type Entry = { value: unknown; until: number };
+const targets = [{ name: "health", path: "/health" }, { name: "public site", path: "/public/site" }, { name: "public downloads", path: "/public/downloads" }];
+const shop = process.env.LOAD_SHOP?.trim().toLowerCase();
+if (shop) {
+  targets.push({ name: "public shop", path: "/public/shops/" + encodeURIComponent(shop) });
+  targets.push({ name: "public shop data", path: "/public/shops/" + encodeURIComponent(shop) + "/data" });
+}
+const token = process.env.LOAD_TOKEN?.trim();
+if (token) targets.push({ name: "overview (admin)", path: "/overview", auth: true });
 
-export function createPublicCache(opts: CacheOptions): PublicCache {
-  const ttl = Math.max(0, opts.seconds) * 1000;
-  const max = opts.max ?? 500;
-  const maxBig = opts.maxBig ?? 20;
-  const now = opts.now ?? Date.now;
-  const small = new Map<string, Entry>();
-  const large = new Map<string, Entry>();
-  const pending = new Map<string, Promise<unknown>>();
-  // Goes up on every clear(), so an answer that was still being read before a change is not kept.
-  let generation = 0;
-
-  function get<T>(key: string, load: () => Promise<T>, big = false): Promise<T> {
-    if (ttl <= 0) return load();
-    const store = big ? large : small;
-    const hit = store.get(key);
-    if (hit) {
-      if (hit.until > now()) {
-        store.delete(key);
-        store.set(key, hit); // the most recently used entry goes last
-        return Promise.resolve(hit.value as T);
-      }
-      store.delete(key);
-    }
-    const waiting = pending.get(key);
-    if (waiting) return waiting as Promise<T>;
-    const startedIn = generation;
-    const p: Promise<T> = (async () => load())()
-      .then((value) => {
-        if (startedIn === generation) {
-          store.set(key, { value, until: now() + ttl });
-          const limit = big ? maxBig : max;
-          while (store.size > limit) {
-            const oldest = store.keys().next().value;
-            if (oldest === undefined) break;
-            store.delete(oldest);
-          }
-        }
-        return value;
-      })
-      .finally(() => {
-        if (pending.get(key) === p) pending.delete(key);
-      });
-    pending.set(key, p);
-    return p;
-  }
-
-  function clear(): void {
-    generation++;
-    small.clear();
-    large.clear();
-    pending.clear();
-  }
-
-  return { get, clear, size: () => small.size + large.size };
+console.log("Testing " + base + " with " + connections + " visitors, " + seconds + " seconds per address.\n");
+const rows = [];
+for (const t of targets) {
+  const result = await autocannon({
+    url: base + t.path,
+    connections,
+    duration: seconds,
+    headers: { "accept-encoding": "gzip", ...(t.auth ? { authorization: "Bearer " + token } : {}) },
+  });
+  rows.push({
+    address: t.path,
+    "req/sec": Math.round(result.requests.average),
+    "p50 ms": result.latency.p50,
+    "p97.5 ms": result.latency.p97_5,
+    "p99 ms": result.latency.p99,
+    "MB/sec": Number((result.throughput.average / 1048576).toFixed(2)),
+    errors: result.errors + result.timeouts,
+    "not 2xx": result.non2xx,
+  });
+}
+console.log("");
+console.table(rows);
+if (rows.some((r) => r["not 2xx"] > 0)) {
+  console.log("Some answers were not 200. 429 means the rate limit stopped the test: restart the API with RATE_LIMIT_MAX=1000000. 404 on a shop means it is not live or has no published data.");
 }
 '@
 
-$cacheTest = @'
+$overviewTest = @'
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildApp } from "../src/app.ts";
-import { createPublicCache } from "../src/http/cache.ts";
 import { sha } from "../src/auth/session.ts";
+import { KIND_IDS } from "../src/site/kinds.ts";
 import { memoryStore, owner } from "./helpers/memoryStore.mjs";
 import { memorySite } from "./helpers/siteMemory.mjs";
 import { memoryShops } from "./helpers/shopMemory.mjs";
 import { memoryDatasets } from "./helpers/dataMemory.mjs";
 import { memoryDownloads, memoryFiles, memoryMedia } from "./helpers/fileMemory.mjs";
 
-test("cache: seconds 0 means no cache at all", async () => {
-  const c = createPublicCache({ seconds: 0 });
-  let n = 0;
-  await c.get("k", async () => ++n);
-  await c.get("k", async () => ++n);
-  assert.equal(n, 2);
-  assert.equal(c.size(), 0);
-});
+// Wraps one store method: it records when it starts and ends, and takes a little time.
+function slow(log, name, owner_, method) {
+  return async (...args) => {
+    log.push("start " + name);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    const value = await owner_[method](...args);
+    log.push("end " + name);
+    return value;
+  };
+}
 
-test("cache: an answer is reused until its time is up", async () => {
-  let t = 1000;
-  const c = createPublicCache({ seconds: 10, now: () => t });
-  let n = 0;
-  assert.equal(await c.get("k", async () => ++n), 1);
-  t += 9000;
-  assert.equal(await c.get("k", async () => ++n), 1, "still fresh");
-  t += 2000;
-  assert.equal(await c.get("k", async () => ++n), 2, "expired, read again");
-});
-
-test("cache: a missing thing (null) is kept too, an error is not", async () => {
-  const c = createPublicCache({ seconds: 10 });
-  let n = 0;
-  assert.equal(await c.get("none", async () => (n++, null)), null);
-  assert.equal(await c.get("none", async () => (n++, null)), null);
-  assert.equal(n, 1);
-  await assert.rejects(c.get("bad", async () => { throw new Error("db down"); }), /db down/);
-  assert.equal(await c.get("bad", async () => "ok"), "ok");
-});
-
-test("cache: visitors at the same moment share one read", async () => {
-  const c = createPublicCache({ seconds: 10 });
-  let n = 0;
-  const slow = async () => { n++; await new Promise((r) => setTimeout(r, 30)); return "v"; };
-  const all = await Promise.all([c.get("k", slow), c.get("k", slow), c.get("k", slow)]);
-  assert.deepEqual(all, ["v", "v", "v"]);
-  assert.equal(n, 1);
-});
-
-test("cache: clear() empties it, and a read that started before the clear is not kept", async () => {
-  const c = createPublicCache({ seconds: 10 });
-  await c.get("a", async () => 1);
-  assert.equal(c.size(), 1);
-  c.clear();
-  assert.equal(c.size(), 0);
-  let release = () => {};
-  const gate = new Promise((r) => { release = r; });
-  const old = c.get("k", async () => { await gate; return "old"; });
-  c.clear();
-  release();
-  assert.equal(await old, "old");
-  assert.equal(await c.get("k", async () => "new"), "new", "the old answer was not stored");
-});
-
-test("cache: the oldest entries go first when it is full", async () => {
-  const c = createPublicCache({ seconds: 10, max: 2 });
-  await c.get("a", async () => 1);
-  await c.get("b", async () => 2);
-  await c.get("a", async () => 99); // a is used again, so b is now the oldest
-  await c.get("c", async () => 3);
-  assert.equal(c.size(), 2);
-  assert.equal(await c.get("a", async () => 100), 1, "a stayed");
-  assert.equal(await c.get("b", async () => 200), 200, "b was dropped");
-});
-
-async function setup(seconds) {
+test("overview: every count is asked at the same time, the answer is the same", async () => {
   const hash = (await owner()).passwordHash;
   const mem = await memoryStore([await owner({ id: "a".repeat(24) }), { id: "b".repeat(24), email: "ed@x.com", name: "Ed", role: "Editor", passwordHash: hash }]);
-  const deps = { shops: memoryShops(), datasets: memoryDatasets(), downloads: memoryDownloads(), files: memoryFiles(), site: memorySite() };
-  const calls = { getDoc: 0, findShopBySub: 0 };
-  const site = { ...deps.site.store, getDoc: async (k) => { calls.getDoc++; return deps.site.store.getDoc(k); } };
-  const shops = { ...deps.shops.store, findShopBySub: async (s) => { calls.findShopBySub++; return deps.shops.store.findShopBySub(s); } };
-  const extra = seconds === undefined ? {} : { publicCacheSeconds: seconds };
+  const shops = memoryShops();
+  const datasets = memoryDatasets();
+  const downloads = memoryDownloads();
+  const media = memoryMedia();
+  const site = memorySite();
+  const log = [];
   const app = await buildApp(
     { corsOrigins: [], logLevel: "silent" },
-    { ping: async () => true, store: mem.store, admin: mem.store, shops, datasets: deps.datasets.store, downloads: deps.downloads.store, files: deps.files.store, media: memoryMedia().store, site, ...extra },
+    {
+      ping: async () => true,
+      store: mem.store,
+      admin: mem.store,
+      shops: { ...shops.store, countByStatus: slow(log, "shops", shops.store, "countByStatus") },
+      datasets: { ...datasets.store, stats: slow(log, "datasets", datasets.store, "stats") },
+      downloads: { ...downloads.store, stats: slow(log, "downloads", downloads.store, "stats") },
+      media: { ...media.store, stats: slow(log, "media", media.store, "stats") },
+      files: memoryFiles().store,
+      site: { ...site.store, getDoc: slow(log, "doc", site.store, "getDoc") },
+    },
   );
   const token = "t-" + "b".repeat(30);
   mem.sessions.set(sha(token), { userId: "b".repeat(24), expiresAt: new Date(Date.now() + 60000) });
-  const editor = { authorization: "Bearer " + token };
-  const call = (method, url, headers, payload) => app.inject({ method, url, headers, payload });
-  return { app, call, editor, calls };
-}
+  const res = await app.inject({ method: "GET", url: "/overview", headers: { authorization: "Bearer " + token } });
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(Object.keys(res.json()), ["shops", "datasets", "media", "downloads", "waitingToPublish"]);
+  assert.equal(res.json().waitingToPublish, 0);
 
-test("public site: read once for many visitors, a publish shows at once", async () => {
-  const { app, call, editor, calls } = await setup(60);
-  for (let i = 0; i < 3; i++) assert.equal((await call("GET", "/public/site")).statusCode, 200);
-  assert.equal(calls.getDoc, 4, "content, theme, features and ads were read once, not three times");
-  await call("PUT", "/content/draft", editor, { entries: { "nav.home": { en: "Home", ur: "x" } } });
-  await call("POST", "/publish", editor);
-  const body = (await call("GET", "/public/site")).json();
-  assert.equal(body.content["nav.home"].en, "Home", "the cache was emptied by the publish");
+  const starts = log.filter((l) => l.startsWith("start"));
+  assert.equal(starts.length, 4 + KIND_IDS.length, "every count and every settings page was read once");
+  const lastStart = log.map((l, i) => (l.startsWith("start") ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
+  const firstEnd = log.findIndex((l) => l.startsWith("end"));
+  assert.ok(firstEnd > lastStart, "all reads started before the first one finished");
   await app.close();
-});
-
-test("public shop: a change shows at once, also for a shop that was missing", async () => {
-  const { app, call, editor, calls } = await setup(60);
-  const made = (await call("POST", "/shops", editor, { name: "Ali Traders", city: "Rawalpindi", sub: "ali-traders" })).json().shop;
-  const before = calls.findShopBySub;
-  assert.equal((await call("GET", "/public/shops/ali-traders")).statusCode, 404);
-  assert.equal((await call("GET", "/public/shops/ali-traders")).statusCode, 404);
-  assert.equal(calls.findShopBySub - before, 1, "the second 404 came from memory");
-  await call("PATCH", "/shops/" + made.id, editor, { status: "live" });
-  assert.equal((await call("GET", "/public/shops/ali-traders")).statusCode, 200, "going live shows at once");
-  await call("PATCH", "/shops/" + made.id, editor, { status: "paused" });
-  assert.equal((await call("GET", "/public/shops/ali-traders")).statusCode, 404, "pausing shows at once");
-  await app.close();
-});
-
-test("a refused change (400) does not empty the cache; without the setting there is no cache", async () => {
-  const { app, call, editor, calls } = await setup(60);
-  await call("GET", "/public/site");
-  const first = calls.getDoc;
-  assert.equal((await call("POST", "/shops", editor, { name: "" })).statusCode, 400);
-  await call("GET", "/public/site");
-  assert.equal(calls.getDoc, first, "still cached after a refused change");
-  await app.close();
-
-  const off = await setup();
-  await off.call("GET", "/public/site");
-  await off.call("GET", "/public/site");
-  assert.equal(off.calls.getDoc, 8, "default: every visit reads the database");
-  await off.app.close();
 });
 '@
 
-# ---- 3. write ----
+$rateTest = @'
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildApp } from "../src/app.ts";
+
+const cfg = { corsOrigins: [], logLevel: "silent" };
+
+test("rate limit: RATE_LIMIT_MAX sets how many requests a minute one address may make", async () => {
+  process.env.RATE_LIMIT_MAX = "2";
+  try {
+    const app = await buildApp(cfg, { ping: async () => true });
+    const codes = [];
+    for (let i = 0; i < 4; i++) codes.push((await app.inject({ url: "/health" })).statusCode);
+    assert.deepEqual(codes, [200, 200, 429, 429]);
+    await app.close();
+  } finally {
+    delete process.env.RATE_LIMIT_MAX;
+  }
+});
+
+test("rate limit: a wrong RATE_LIMIT_MAX falls back to 200", async () => {
+  process.env.RATE_LIMIT_MAX = "lots";
+  try {
+    const app = await buildApp(cfg, { ping: async () => true });
+    const codes = [];
+    for (let i = 0; i < 5; i++) codes.push((await app.inject({ url: "/health" })).statusCode);
+    assert.deepEqual(codes, [200, 200, 200, 200, 200]);
+    await app.close();
+  } finally {
+    delete process.env.RATE_LIMIT_MAX;
+  }
+});
+'@
+
+# ---- 3. install autocannon (developer tool) and the npm script ----
+$pkgText = [IO.File]::ReadAllText($pkgPath)
+if (-not $pkgText.Contains('"autocannon"')) {
+    Write-Host 'Installing autocannon (dev only) ...' -ForegroundColor Cyan
+    Push-Location $api
+    $ErrorActionPreference = 'Continue'
+    & npm install --save-dev autocannon
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    Pop-Location
+    if ($code -ne 0) { Fail 'npm install failed. Nothing else was changed.' }
+}
+if (-not (([IO.File]::ReadAllText($pkgPath)).Contains('"load"'))) {
+    Push-Location $api
+    $ErrorActionPreference = 'Continue'
+    & npm pkg set 'scripts.load=node scripts/loadtest.mjs'
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    Pop-Location
+    if ($code -ne 0) { Fail 'Could not add the "load" script to package.json.' }
+}
+
+# ---- 4. write ----
 $crlf = $app.crlf
-Write-Text (Join-Path $api 'src\http\cache.ts') $cacheTs $crlf
-Write-Text (Join-Path $api 'tests\cache.test.mjs') $cacheTest $crlf
-Write-Host 'Wrote src\http\cache.ts, tests\cache.test.mjs' -ForegroundColor Green
+Write-Text (Join-Path $api 'scripts\loadtest.mjs') $loadTest $crlf
+Write-Text (Join-Path $api 'tests\overview.test.mjs') $overviewTest $crlf
+Write-Text (Join-Path $api 'tests\ratelimit.test.mjs') $rateTest $crlf
+Write-Host 'Wrote scripts\loadtest.mjs, tests\overview.test.mjs, tests\ratelimit.test.mjs' -ForegroundColor Green
 
 foreach ($e in $edits) { $e.doc.text = $e.doc.text.Replace($e.find, $e.replace) }
-foreach ($k in $files.Keys) {
-    $doc = @{ app = $app; pub = $pub; site = $site; server = $server }[$k]
-    Write-Text $files[$k] $doc.text $doc.crlf
-}
-if ($edits.Count -gt 0) { Write-Host ('Patched ' + $edits.Count + ' places in app.ts, public\routes.ts, site\publicRoutes.ts, server.ts') -ForegroundColor Green } else { Write-Host 'Code already patched' -ForegroundColor Yellow }
+Write-Text $appPath $app.text $app.crlf
+Write-Text $ovPath $ov.text $ov.crlf
+if ($edits.Count -gt 0) { Write-Host ('Patched ' + $edits.Count + ' places in app.ts and overview\routes.ts') -ForegroundColor Green } else { Write-Host 'Code already patched' -ForegroundColor Yellow }
 
 $envPath = Join-Path $api '.env.example'
 if (Test-Path -LiteralPath $envPath) {
     $e = Read-Lf $envPath
-    if (-not $e.text.Contains('PUBLIC_CACHE_SECONDS')) {
+    if (-not $e.text.Contains('RATE_LIMIT_MAX')) {
         $txt = $e.text
         if (-not $txt.EndsWith("`n")) { $txt += "`n" }
-        $txt += "# How long the public read answers (/public/...) are kept in memory. Changes made in the admin empty it at once. 0 = off, max 600.`n# PUBLIC_CACHE_SECONDS=15`n"
+        $txt += "# Requests per minute from one address (default 200). Raise it only to run a load test on your own PC (npm run load), never on a real server.`n# RATE_LIMIT_MAX=200`n"
         Write-Text $envPath $txt $e.crlf
         Write-Host 'Updated .env.example' -ForegroundColor Green
     }
 }
-
-# ---- 4. remove old backup copies (this script makes none) ----
-$removed = 0
-$projects = @()
-foreach ($group in @('Frontend', 'Backend')) {
-    $g = Join-Path $root $group
-    if (Test-Path -LiteralPath $g) { $projects += Get-ChildItem -LiteralPath $g -Directory | Where-Object { $_.Name -ne 'node_modules' } }
-}
-foreach ($p in $projects) {
-    $bk = Join-Path $p.FullName '.backup'
-    if (Test-Path -LiteralPath $bk) { Remove-Item -LiteralPath $bk -Recurse -Force; $removed++; Write-Host ('Deleted ' + $bk) -ForegroundColor Yellow }
-    $places = @($p.FullName)
-    $found = @()
-    foreach ($sub in @('src', 'tests', 'public')) {
-        $s = Join-Path $p.FullName $sub
-        if (Test-Path -LiteralPath $s) { $found += Get-ChildItem -LiteralPath $s -Recurse -File -Filter '*.bak' -ErrorAction SilentlyContinue }
-    }
-    $found += Get-ChildItem -LiteralPath $p.FullName -File -Filter '*.bak' -ErrorAction SilentlyContinue
-    foreach ($f in $found) { Remove-Item -LiteralPath $f.FullName -Force; $removed++; Write-Host ('Deleted ' + $f.FullName) -ForegroundColor Yellow }
-}
-if (Test-Path -LiteralPath $root) {
-    foreach ($f in (Get-ChildItem -LiteralPath $root -File -Filter '*.bak' -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $f.FullName -Force; $removed++; Write-Host ('Deleted ' + $f.FullName) -ForegroundColor Yellow }
-}
-Write-Host ('Backup copies removed: ' + $removed) -ForegroundColor Green
 
 # ---- 5. check ----
 Write-Host ''
@@ -399,5 +335,7 @@ $ErrorActionPreference = 'Stop'
 Pop-Location
 if ($code -ne 0) { Write-Host 'Check FAILED. Copy the red lines above and send them to Claude.' -ForegroundColor Red; exit 1 }
 Write-Host ''
-Write-Host 'Done. Restart the API (npm run dev). Public answers are now cached for 15 seconds; admin changes empty the cache at once.' -ForegroundColor Green
-Write-Host 'Then run  git status  and push: the deleted .backup files will show as deleted.' -ForegroundColor Green
+Write-Host 'Done. To measure speed: start the API in one window with a high limit, test in another:' -ForegroundColor Green
+Write-Host '   $env:RATE_LIMIT_MAX = "1000000"; npm run dev' -ForegroundColor Green
+Write-Host '   $env:LOAD_SHOP = "your-live-shop"; npm run load' -ForegroundColor Green
+Write-Host 'Run it once with $env:PUBLIC_CACHE_SECONDS = "0" and once with "15" to see what the cache gives you.' -ForegroundColor Green

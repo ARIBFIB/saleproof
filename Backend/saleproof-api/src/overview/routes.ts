@@ -12,23 +12,28 @@ export type OverviewDeps = { shops?: ShopStore; datasets?: DatasetStore; media?:
 // Numbers for the admin Overview screen. A part is left out when its module is not connected.
 export async function overviewRoutes(app: FastifyInstance, deps: OverviewDeps, guards: Guards): Promise<void> {
   app.get("/overview", { preValidation: guards.signedIn }, async () => {
+    const site = deps.site;
+    // Everything is asked at the same time, so the screen waits for the slowest answer, not for the sum of them.
+    const [shops, datasets, media, downloads, docs] = await Promise.all([
+      deps.shops ? deps.shops.countByStatus() : undefined,
+      deps.datasets ? deps.datasets.stats() : undefined,
+      deps.media ? deps.media.stats() : undefined,
+      deps.downloads ? deps.downloads.stats() : undefined,
+      site ? Promise.all(KIND_IDS.map((id) => site.getDoc(id))) : undefined,
+    ]);
     const out: Record<string, unknown> = {};
     let waiting = 0;
-    if (deps.shops) out.shops = await deps.shops.countByStatus();
-    if (deps.datasets) {
-      const s = await deps.datasets.stats();
-      out.datasets = s;
-      waiting += s.drafts;
+    if (shops) out.shops = shops;
+    if (datasets) {
+      out.datasets = datasets;
+      waiting += datasets.drafts;
     }
-    if (deps.media) out.media = await deps.media.stats();
-    if (deps.downloads) {
-      const s = await deps.downloads.stats();
-      out.downloads = s;
-      waiting += s.drafts;
+    if (media) out.media = media;
+    if (downloads) {
+      out.downloads = downloads;
+      waiting += downloads.drafts;
     }
-    if (deps.site) {
-      for (const id of KIND_IDS) if (KINDS[id].pending((await deps.site.getDoc(id)).draft)) waiting++;
-    }
+    if (docs) KIND_IDS.forEach((id, i) => { if (KINDS[id].pending(docs[i]?.draft)) waiting++; });
     out.waitingToPublish = waiting;
     return out;
   });
