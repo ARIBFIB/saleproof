@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import type { IncomingMessage } from "node:http";
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
@@ -54,12 +56,28 @@ type Deps = {
   publicCacheSeconds?: number;
 };
 
-export async function buildApp(config: Pick<Config, "corsOrigins" | "logLevel">, deps: Deps) {
+// An id sent in by a caller (a proxy, the admin) is kept only when it is plain and short. Anything else is replaced.
+const REQUEST_ID = /^[A-Za-z0-9._-]{8,64}$/;
+
+export async function buildApp(config: Pick<Config, "corsOrigins" | "logLevel"> & Partial<Pick<Config, "trustProxy">>, deps: Deps) {
   const app = Fastify({
     logger: { level: config.logLevel, redact: ["req.headers.authorization", "req.headers.cookie"] },
     bodyLimit: 2 * 1024 * 1024,
+    // false = nobody is believed about the visitor's address. Set TRUST_PROXY in .env when your own proxy stands in front.
+    trustProxy: config.trustProxy ?? false,
+    // Every request gets an id. It is in every log line and goes back to the caller as the x-request-id header.
+    requestIdHeader: false,
+    genReqId: (req: IncomingMessage) => {
+      const given = req.headers["x-request-id"];
+      return typeof given === "string" && REQUEST_ID.test(given) ? given : randomUUID();
+    },
     // Unknown fields are refused (400) instead of being silently dropped, so typos are noticed.
     ajv: { customOptions: { removeAdditional: false } },
+  });
+
+  // The id goes back on every answer (errors and "too many requests" too), so a problem report can name it.
+  app.addHook("onRequest", async (req, reply) => {
+    reply.header("x-request-id", req.id);
   });
 
   // Smaller answers (gzip) and a 503 instead of hanging when the server is overloaded.
@@ -73,14 +91,15 @@ export async function buildApp(config: Pick<Config, "corsOrigins" | "logLevel">,
   });
 
   await app.register(helmet);
-  await app.register(cors, { origin: config.corsOrigins, methods: ["GET", "POST", "PUT", "PATCH", "DELETE"] });
+  await app.register(cors, { origin: config.corsOrigins, methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], exposedHeaders: ["x-request-id"] });
   await app.register(rateLimit, { max: intFrom(process.env.RATE_LIMIT_MAX, 200, 1, 100_000_000), timeWindow: "1 minute" });
 
   // One place for all errors. Details of server errors go to the log, not to the visitor.
   app.setErrorHandler((err: FastifyError, req, reply) => {
     const status = err.statusCode && err.statusCode >= 400 && err.statusCode < 600 ? err.statusCode : 500;
     if (status >= 500) req.log.error({ err }, "request failed");
-    reply.status(status).send({ error: status >= 500 ? "Something went wrong." : err.message });
+    // A server error carries its request id (never the details), so the log line can be found.
+    reply.status(status).send(status >= 500 ? { error: "Something went wrong.", requestId: req.id } : { error: err.message });
   });
   app.setNotFoundHandler((_req, reply) => {
     reply.status(404).send({ error: "Not found." });

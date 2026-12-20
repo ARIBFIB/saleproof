@@ -1,84 +1,158 @@
-# change3.ps1 - SaleProof: make the GitHub CI "Lint" step pass. No backups are created.
+# change2.ps1 - SaleProof API, step 1b: tests must not fail just because the PC is busy
 #
-#   EDIT Backend\saleproof-api\tests\thumb.test.mjs   the one lint ERROR (line 44): a line break before [fmt] is joined
-#   EDIT Backend\saleproof-api\src\orders\mongoStore.ts   removes an unused import (a warning from change2)
+# WHY: one test (datasets, 503 instead of 403) failed on a busy PC. 503 is the server's own "I am overloaded" guard
+# (src\http\performance.ts). It fires when the server is more than 1 second late to its own timers. A test run starts many
+# test files at once and hashes passwords, so on a slow or busy PC that can happen. It has nothing to do with change1.
 #
-# The other 8 lint messages are only warnings (<img> tags, hook dependencies, unused assignments).
-# They do not fail CI and are left alone on purpose.
+# WHAT IT DOES (Backend\saleproof-api, no new npm package, no change to the real server):
+#   package.json        "npm test" now loads tests\test.env first
+#   tests\test.env      switches the overload guard off for tests only (the guard keeps its own tests in perf.test.mjs)
 #
-# Run from the Code2 folder or the repo root:   .\change3.ps1
+# No backup files are made. Git is the backup: the script stops if package.json has uncommitted edits.
+# All-or-nothing, safe to run twice.
+# Run from Code2:   powershell -ExecutionPolicy Bypass -File .\change2.ps1
+# Options:  -SkipTests   -Force
 
-$ErrorActionPreference = "Stop"
-Write-Host "change3.ps1 (v1) - CI lint fix" -ForegroundColor DarkGray
+param([switch]$SkipTests, [switch]$Force)
 
-function Find-Folder([string]$rel) {
-  foreach ($base in @((Get-Location).Path, (Join-Path (Get-Location).Path "saleproof"), $PSScriptRoot)) {
-    if (-not $base) { continue }
-    $p = Join-Path $base $rel
-    if (Test-Path -LiteralPath (Join-Path $p "package.json")) { return (Resolve-Path -LiteralPath $p).Path }
-  }
-  return $null
-}
-
-$api = Find-Folder "Backend\saleproof-api"
-if (-not $api) { throw "Backend\saleproof-api not found. Run this script from the Code2 folder (or the repo root)." }
-$root = (Get-Item -LiteralPath $api).Parent.Parent.FullName
-
+$ErrorActionPreference = 'Stop'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
-function Read-Text([string]$path) { return [System.IO.File]::ReadAllText($path, $utf8) }
-function Write-Text([string]$path, [string]$text) { [System.IO.File]::WriteAllText($path, $text, $utf8) }
 
-# ---- 1. thumb.test.mjs : join "...})" + newline + "[fmt]()" + newline + ".toBuffer();" into one line ----
-$thumbPath = Join-Path $api "tests\thumb.test.mjs"
-if (-not (Test-Path -LiteralPath $thumbPath)) { throw "tests\thumb.test.mjs not found in $api" }
-$thumb = Read-Text $thumbPath
-$pattern = '\r?\n[ \t]+\[fmt\]\(\)\r?\n[ \t]+\.toBuffer\(\);'
-$count = [regex]::Matches($thumb, $pattern).Count
-if ($count -eq 1) {
-  $thumb = [regex]::Replace($thumb, $pattern, '[fmt]().toBuffer();')
-  Write-Text $thumbPath $thumb
-  Write-Host "  tests\thumb.test.mjs : fixed" -ForegroundColor Green
-} elseif ($thumb.Contains("[fmt]().toBuffer();")) {
-  Write-Host "  tests\thumb.test.mjs : already fixed, skipped" -ForegroundColor DarkGray
+# ---- find Backend\saleproof-api ----
+$api = $null
+$starts = @((Get-Location).Path)
+if ($PSScriptRoot) { $starts += $PSScriptRoot }
+foreach ($start in $starts) {
+    $d = $start
+    while ($d -and -not $api) {
+        foreach ($rel in @('Backend\saleproof-api', 'saleproof\Backend\saleproof-api')) {
+            $try = Join-Path $d $rel
+            if (-not $api -and (Test-Path -LiteralPath (Join-Path $try 'package.json'))) { $api = (Resolve-Path -LiteralPath $try).Path }
+        }
+        $d = Split-Path -Parent $d
+    }
+}
+if (-not $api) { Write-Host 'Could not find Backend\saleproof-api. Run this from the Code2 folder.' -ForegroundColor Red; exit 1 }
+Write-Host ('Backend: ' + $api) -ForegroundColor Cyan
+
+function Read-File([string]$path) {
+    $raw = [IO.File]::ReadAllText($path)
+    return @{ text = $raw.Replace("`r`n", "`n"); crlf = $raw.Contains("`r`n") }
+}
+function Write-File([string]$path, [string]$text, [bool]$crlf) {
+    if ($crlf) { $text = $text.Replace("`n", "`r`n") }
+    [IO.File]::WriteAllText($path, $text, $utf8)
+}
+function Count-Of([string]$text, [string]$part) {
+    return $text.Split([string[]]@($part), [StringSplitOptions]::None).Count - 1
+}
+function Norm([string]$s) { return $s.Replace("`r`n", "`n") }
+
+# ---- the edits: exact old text -> new text ----
+$edits = New-Object System.Collections.ArrayList
+$o = @'
+    "test": "node --test \"tests/**/*.test.mjs\"",
+'@
+$n = @'
+    "test": "node --env-file=tests/test.env --test \"tests/**/*.test.mjs\"",
+'@
+[void]$edits.Add([pscustomobject]@{ Path = 'package.json'; Old = (Norm $o); New = (Norm $n) })
+# ---- new files ----
+$newFiles = [ordered]@{}
+$t = @'
+# Loaded only by "npm test" (see package.json). Not used by the real server.
+# The server refuses requests with 503 when it is very late to its own timers (see src/http/performance.ts).
+# That guard is right for a live server, but a test run on a busy PC (many test files at once, password hashing)
+# can trip it and fail a test that has nothing to do with it. So the guard is off while testing.
+# The guard has its own tests (tests/perf.test.mjs) that give their limits directly, so they are not affected.
+MAX_EVENT_LOOP_DELAY_MS=0
+MAX_HEAP_MB=0
+
+'@
+$newFiles['tests\test.env'] = Norm $t
+
+# ---- 1. check everything first (nothing is written yet) ----
+$files = [ordered]@{}   # path -> @{ text; crlf }
+$work = @{}
+$problems = @()
+$todo = 0
+foreach ($e in $edits) {
+    $full = Join-Path $api $e.Path
+    if (-not (Test-Path -LiteralPath $full)) { $problems += ('missing file: ' + $e.Path); continue }
+    if (-not $files.Contains($e.Path)) { $files[$e.Path] = Read-File $full; $work[$e.Path] = $files[$e.Path].text }
+    $t = $work[$e.Path]
+    if ($t.Contains($e.New)) { continue }
+    $c = Count-Of $t $e.Old
+    if ($c -ne 1) { $problems += ($e.Path + ': the text to change was found ' + $c + ' times (expected 1): ' + $e.Old.Split("`n")[0].Trim()); continue }
+    $work[$e.Path] = $t.Replace($e.Old, $e.New)
+    $todo++
+}
+foreach ($p in $newFiles.Keys) {
+    $full = Join-Path $api $p
+    if ((Test-Path -LiteralPath $full) -and ((Read-File $full).text.TrimEnd("`n") -ne $newFiles[$p].TrimEnd("`n"))) { $problems += ($p + ' already exists with different content') }
+}
+if ($problems.Count -gt 0) {
+    Write-Host 'NOTHING was changed. Problems:' -ForegroundColor Red
+    $problems | ForEach-Object { Write-Host ('  - ' + $_) -ForegroundColor Red }
+    Write-Host 'The files look different from what this script expects (pull the latest first, or send me the file).' -ForegroundColor Yellow
+    exit 1
+}
+
+# ---- 2. git is the backup: stop when these files have uncommitted edits (only if something is left to change) ----
+$missingNew = @($newFiles.Keys | Where-Object { -not (Test-Path -LiteralPath (Join-Path $api $_)) })
+$nothingLeft = ($todo -eq 0 -and $missingNew.Count -eq 0)
+if (-not $nothingLeft -and -not $Force) {
+    $gitRoot = $null
+    try { $gitRoot = (& git -C $api rev-parse --show-toplevel 2>$null) } catch { }
+    if ($gitRoot) {
+        $specs = @($files.Keys | ForEach-Object { $_ -replace '\\', '/' })
+        $dirty = @(& git -C $api status --porcelain -- @specs 2>$null)
+        if ($dirty.Count -gt 0) {
+            Write-Host 'These files have uncommitted edits. Commit or stash them first (git is the backup), or use -Force:' -ForegroundColor Yellow
+            $dirty | ForEach-Object { Write-Host ('  ' + $_) }
+            exit 1
+        }
+    }
+}
+
+# ---- 3. write ----
+if ($nothingLeft) {
+    Write-Host 'Already applied. Nothing to do.' -ForegroundColor DarkGray
 } else {
-  throw "tests\thumb.test.mjs : the lines to fix were not found (found $count), so nothing was changed."
+    foreach ($p in $files.Keys) {
+        if ($work[$p] -ne $files[$p].text) {
+            Write-File (Join-Path $api $p) $work[$p] $files[$p].crlf
+            Write-Host ('  edited   ' + $p) -ForegroundColor Green
+        } else { Write-Host ('  skipped  ' + $p + ' (already done)') -ForegroundColor DarkGray }
+    }
+    foreach ($p in $newFiles.Keys) {
+        $full = Join-Path $api $p
+        if (Test-Path -LiteralPath $full) { Write-Host ('  skipped  ' + $p + ' (already there)') -ForegroundColor DarkGray; continue }
+        $dir = Split-Path -Parent $full
+        if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
+        Write-File $full $newFiles[$p] $false
+        Write-Host ('  created  ' + $p) -ForegroundColor Green
+    }
 }
 
-# ---- 2. mongoStore.ts : drop the unused OrderKind import ----
-$storePath = Join-Path $api "src\orders\mongoStore.ts"
-if (Test-Path -LiteralPath $storePath) {
-  $store = Read-Text $storePath
-  $old = 'type OrderFilter, type OrderKind, type OrderRecord'
-  if ($store.Contains($old)) {
-    Write-Text $storePath $store.Replace($old, 'type OrderFilter, type OrderRecord')
-    Write-Host "  src\orders\mongoStore.ts : unused import removed" -ForegroundColor Green
-  } else {
-    Write-Host "  src\orders\mongoStore.ts : nothing to change" -ForegroundColor DarkGray
-  }
-} else {
-  Write-Host "  src\orders\mongoStore.ts : not found (change2.ps1 not run yet?), skipped" -ForegroundColor Yellow
-}
-
-# ---- 3. Run the same lint CI runs ----
-Write-Host ""
-if (-not (Test-Path -LiteralPath (Join-Path $root "node_modules"))) {
-  Write-Host "The repo root has no node_modules yet, so lint was not run. Run these once, then lint:" -ForegroundColor Yellow
-  Write-Host "  cd `"$root`"; npm install; npm run lint"
-  return
-}
-Write-Host "Running lint (same as CI)..." -ForegroundColor Cyan
-Push-Location $root
+# ---- 4. prove it works ----
+if ($SkipTests) { Write-Host 'Tests skipped (-SkipTests).' -ForegroundColor Yellow; exit 0 }
+Push-Location $api
 try {
-  & npm.cmd run lint
-  $code = $LASTEXITCODE
-} finally {
-  Pop-Location
-}
-Write-Host ""
-if ($code -eq 0) {
-  Write-Host "Done. Lint has no errors (warnings may still be listed above). Commit and push; CI should turn green." -ForegroundColor Green
-} else {
-  Write-Host "Lint still reports an error. Copy the output above and send it to me." -ForegroundColor Red
-}
-Write-Host ""
-Write-Host "Next: .\change4.ps1 will be the Orders screen in the admin (list, filters, status, CSV button)." -ForegroundColor Yellow
+    if (-not (Test-Path -LiteralPath 'node_modules')) { Write-Host 'Installing packages (npm install) ...' -ForegroundColor Cyan; & npm install --no-audit --no-fund; if ($LASTEXITCODE -ne 0) { throw 'npm install failed' } }
+    Write-Host 'npm run typecheck ...' -ForegroundColor Cyan
+    & npm run typecheck
+    if ($LASTEXITCODE -ne 0) { throw 'typecheck failed' }
+    Write-Host 'npm test ...' -ForegroundColor Cyan
+    & npm test
+    if ($LASTEXITCODE -ne 0) { throw 'tests failed' }
+} catch {
+    Write-Host ('FAILED: ' + $_) -ForegroundColor Red
+    Write-Host 'To undo everything:' -ForegroundColor Yellow
+    Write-Host '  git restore Backend/saleproof-api/package.json' -ForegroundColor Yellow
+    Write-Host '  Remove-Item Backend\saleproof-api\tests\test.env' -ForegroundColor Yellow
+    exit 1
+} finally { Pop-Location }
+Write-Host ''
+Write-Host 'Done. Typecheck and all tests passed.' -ForegroundColor Green
+Write-Host 'Run npm test again if you like: it should now be steady on a busy PC.' -ForegroundColor Green
