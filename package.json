@@ -1,0 +1,29 @@
+{
+  "name": "saleproof-tools",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Repo-wide code quality tools (format, lint, commit checks). The apps keep their own package.json.",
+  "scripts": {
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "typecheck": "npm --prefix Backend/saleproof-api run typecheck && npm --prefix Frontend/saleproof-admin run typecheck && npm --prefix Frontend/saleproof-client run typecheck",
+    "test": "npm --prefix Backend/saleproof-api test && npm --prefix Frontend/saleproof-admin test && npm --prefix Frontend/saleproof-client test",
+    "check": "npm run lint && npm run typecheck && npm test",
+    "deps:check": "ncu --deep",
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.7.1",
+    "npm-check-updates": "^23.1.1",
+    "prettier": "^3.10.3",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.76.0"
+  }
+}

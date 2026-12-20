@@ -2,6 +2,7 @@ import { cache } from "react";
 import { promises as fs } from "fs";
 import path from "path";
 import type { Dataset, Shop, SiteData } from "@/lib/types";
+import { fetchPublicShop } from "@/lib/publicApi";
 
 const EMPTY: SiteData = { generated: "", baseDomain: "getsaleproof.com", shops: [], datasets: {}, assign: {} };
 
@@ -35,11 +36,24 @@ export const loadSite = cache(readSite);
 
 export type Found = { shop: Shop; dataset: Dataset | null };
 
-export async function findShop(sub: string): Promise<Found | null> {
+// Live shops and their published data come from the API when SALEPROOF_API_URL is set.
+// A 404 from the API means there is no such live shop. If the API cannot be reached, the exported file is used instead.
+const API = (process.env.SALEPROOF_API_URL ?? "").trim().replace(/\/+$/, "");
+
+export const findShop = cache(async (sub: string): Promise<Found | null> => {
+  if (API) {
+    const r = await fetchPublicShop(API, sub);
+    if (r.state === "found") return r.found;
+    if (r.state === "missing") return null;
+  }
+  return findShopInFile(sub);
+});
+
+async function findShopInFile(sub: string): Promise<Found | null> {
   const site = await loadSite();
   const shop = site.shops.find((s) => s.sub === sub);
   if (!shop) return null;
   const id = site.assign[shop.id];
-  const dataset = id ? site.datasets[id] ?? null : null;
+  const dataset = id ? (site.datasets[id] ?? null) : null;
   return { shop, dataset };
 }

@@ -1,0 +1,10 @@
+node_modules
+.next
+dist
+build
+coverage
+uploads
+_backup
+package-lock.json
+Frontend/saleproof-client/data
+*.ps1
