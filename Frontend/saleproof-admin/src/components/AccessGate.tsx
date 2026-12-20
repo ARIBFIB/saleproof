@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { canOpen, useRole } from "@/lib/permissions";
+import { canOpen, permsReady, useRole } from "@/lib/permissions";
 import ModuleOffCard from "@/components/ModuleOffCard";
 import { moduleOfPath, useModules } from "@/lib/modules";
 
@@ -78,6 +78,9 @@ export default function AccessGate({ children }: { children: React.ReactNode }) 
       root.removeEventListener("click", stopClick, true);
     };
   }, [readOnly, pathname, gate]);
+
+  // An Editor or Viewer waits for the page rules, so a blocked page never flashes open.
+  if (role !== "Owner" && pathname !== "/" && !permsReady()) return null;
 
   if (!canOpen(role, pathname)) {
     return (

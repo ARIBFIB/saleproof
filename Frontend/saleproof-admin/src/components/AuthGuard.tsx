@@ -7,6 +7,7 @@ import { SESSION_KEY, getSession, syncSessionUser } from "@/lib/session";
 import { api } from "@/lib/api";
 import { AUTH_MODE } from "@/lib/auth";
 import { keys } from "@/lib/queries";
+import { setRemotePerms } from "@/lib/permissions";
 
 export default function AuthGuard({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -32,6 +33,21 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (me.data?.user) syncSessionUser(me.data.user);
   }, [me.data]);
+
+  // Which pages Editors and Viewers may not open. Re-read when the tab is focused again, so an Owner's change
+  // reaches everyone without a sign-in. If it cannot be read the pages stay open (this is a menu rule; the data
+  // is protected by the backend).
+  const rules = useQuery({
+    queryKey: keys.permissions,
+    queryFn: ({ signal }) => api<{ permissions: unknown }>("/admin/permissions", { signal }),
+    enabled: ok && AUTH_MODE === "api",
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+  });
+  useEffect(() => {
+    if (rules.data) setRemotePerms(rules.data.permissions);
+    else if (rules.isError) setRemotePerms({});
+  }, [rules.data, rules.isError]);
 
   useEffect(() => {
     // Signed out in another tab: leave this one too.
