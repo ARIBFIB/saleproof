@@ -1173,3 +1173,78 @@ dialog.sp-dialog { overscroll-behavior: contain; }
 .sp-ai-copy { display: block; margin-top: 6px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 11.5px; cursor: pointer; }
 .sp-ai-copy:hover { color: var(--text); text-decoration: underline; }
 /* <<< change17 admin-assistant <<< */
+/* ---------- Contrast pass (change3) ---------- */
+/* Stronger text, borders and status colors in light and dark. Same selectors as the Theme block above, so this one wins by order. */
+:root {
+  --bg: #e6ecf3; --surface: #ffffff; --border: #c3ccd9;
+  --text: #0b1220; --text-2: #1f2a3b; --muted: #4a5568;
+  --primary: #1565c0; --primary-light: #d6e8fb;
+  --secondary: #5e35b1; --secondary-dark: #4527a0; --secondary-light: #e4d9f5;
+  --on-secondary: #ffffff;
+  --ok: #136c3a; --ok-rgb: 22, 163, 74;
+  --warn: #7a4f00; --warn-rgb: 245, 158, 11;
+  --info: #0d57a6; --info-rgb: 30, 136, 229;
+  --danger: #b3261e; --tint: .16;
+  --switch-off: #667085; --switch-on: #1565c0;
+  --shadow: 0 2px 14px rgba(15, 23, 42, 0.12);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0a1129; --surface: #172041; --border: #3b4a78;
+    --text: #f4f7fc; --text-2: #d8dfed; --muted: #a9b4cf;
+    --primary: #90caf9; --primary-light: #1b2b57;
+    --secondary: #b39ddb; --secondary-dark: #d4c8ee; --secondary-light: #2e2962;
+    --on-secondary: #0a1129;
+    --ok: #6fe3a1; --ok-rgb: 34, 197, 94;
+    --warn: #ffd166; --warn-rgb: 245, 158, 11;
+    --info: #90caf9; --info-rgb: 66, 165, 245;
+    --danger: #ff8a80; --tint: .20;
+    --switch-off: #5b6a93; --switch-on: #1976d2;
+    --shadow: 0 2px 14px rgba(0, 0, 0, 0.5);
+  }
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #e6ecf3; --surface: #ffffff; --border: #c3ccd9;
+  --text: #0b1220; --text-2: #1f2a3b; --muted: #4a5568;
+  --primary: #1565c0; --primary-light: #d6e8fb;
+  --secondary: #5e35b1; --secondary-dark: #4527a0; --secondary-light: #e4d9f5;
+  --on-secondary: #ffffff;
+  --ok: #136c3a; --ok-rgb: 22, 163, 74;
+  --warn: #7a4f00; --warn-rgb: 245, 158, 11;
+  --info: #0d57a6; --info-rgb: 30, 136, 229;
+  --danger: #b3261e; --tint: .16;
+  --switch-off: #667085; --switch-on: #1565c0;
+  --shadow: 0 2px 14px rgba(15, 23, 42, 0.12);
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0a1129; --surface: #172041; --border: #3b4a78;
+  --text: #f4f7fc; --text-2: #d8dfed; --muted: #a9b4cf;
+  --primary: #90caf9; --primary-light: #1b2b57;
+  --secondary: #b39ddb; --secondary-dark: #d4c8ee; --secondary-light: #2e2962;
+  --on-secondary: #0a1129;
+  --ok: #6fe3a1; --ok-rgb: 34, 197, 94;
+  --warn: #ffd166; --warn-rgb: 245, 158, 11;
+  --info: #90caf9; --info-rgb: 66, 165, 245;
+  --danger: #ff8a80; --tint: .20;
+  --switch-off: #5b6a93; --switch-on: #1976d2;
+  --shadow: 0 2px 14px rgba(0, 0, 0, 0.5);
+}
+
+.badge-published { background: rgba(var(--ok-rgb), var(--tint)); color: var(--ok); }
+.badge-draft { background: rgba(var(--warn-rgb), var(--tint)); color: var(--warn); }
+.badge-review { background: rgba(var(--info-rgb), var(--tint)); color: var(--info); }
+.stat-delta { background: rgba(var(--ok-rgb), var(--tint)); color: var(--ok); }
+.mini-delta { color: var(--ok); }
+.pop-change.up { color: var(--ok); }
+.pop-change.down { color: var(--danger); }
+.form-error { color: var(--danger); }
+.btn-danger { color: var(--danger); border-color: var(--danger); }
+.btn-danger:hover { color: var(--danger); border-color: var(--danger); }
+.icon-btn-warn { background: rgba(var(--warn-rgb), var(--tint)); color: var(--warn); }
+.icon-btn-warn:hover { background: #ffc107; color: #1a1a1a; }
+.stat-blue { background: linear-gradient(135deg, #1565c0, #1e88e5); }
+.switch { background: var(--switch-off); }
+.switch.on { background: var(--switch-on); }
+.profile-btn .avatar { background: var(--secondary); color: var(--on-secondary); }

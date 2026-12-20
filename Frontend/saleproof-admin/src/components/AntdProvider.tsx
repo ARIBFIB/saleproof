@@ -35,7 +35,15 @@ export default function AntdProvider({ children }: { children: ReactNode }) {
       <ConfigProvider
         theme={{
           algorithm: dark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
-          token: { borderRadius: 8 },
+          token: {
+            borderRadius: 8,
+            colorPrimary: dark ? "#90caf9" : "#1565c0",
+            colorBorder: dark ? "#3b4a78" : "#c3ccd9",
+            colorBorderSecondary: dark ? "#3b4a78" : "#c3ccd9",
+            colorBgContainer: dark ? "#172041" : "#ffffff",
+            colorBgElevated: dark ? "#172041" : "#ffffff",
+            colorTextSecondary: dark ? "#a9b4cf" : "#4a5568",
+          },
         }}
       >
         {children}

@@ -6,6 +6,7 @@ import BackupRestore from "@/components/BackupRestore";
 import ChangePassword from "@/components/ChangePassword";
 import ExportSiteData from "@/components/ExportSiteData";
 import FeatureToggles from "@/components/FeatureToggles";
+import FeatureTogglesApi from "@/components/FeatureTogglesApi";
 import Integrations from "@/components/Integrations";
 import PageAccess from "@/components/PageAccess";
 import SettingsModules from "@/components/SettingsModules";
@@ -25,7 +26,7 @@ const TABS: { id: TabId; label: string; desc: string; path: string }[] = [
 
 function panel(id: TabId, role: AppRole) {
   if (id === "tools") return <SettingsModules />;
-  if (id === "features") return <FeatureToggles />;
+  if (id === "features") return process.env.NEXT_PUBLIC_AUTH_MODE === "api" ? <FeatureTogglesApi /> : <FeatureToggles />;
   if (id === "team") return (
     <>
       <AdminUsers />
