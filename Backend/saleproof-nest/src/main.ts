@@ -20,7 +20,7 @@ async function main(): Promise<void> {
   await ensureIndexes();
 
   const app = await NestFactory.create<NestFastifyApplication>(
-    AppModule.register({ logLevel: config.logLevel }),
+    AppModule.register({ logLevel: config.logLevel, mailMode: config.mailMode, adminUrl: config.adminUrl }),
     new FastifyAdapter({ bodyLimit: 2 * 1024 * 1024 }),
     { bufferLogs: true },
   );

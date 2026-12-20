@@ -10,8 +10,8 @@ Check: `npm run check` (typecheck + Vitest, no database needed). Swagger UI: htt
 | Module | Status |
 |---|---|
 | Config, MongoDB, health, security headers, CORS, rate limit, error body `{ error }` | Done |
-| Auth: login, me, logout, change password, reset password, guards (`@Auth()`, `@Auth("Owner")`) | Done |
-| Admin Users, Page Access | Todo |
+| Auth: login, me, logout, change password, forgot / reset password, guards (`@Auth()`, `@Auth("Owner")`) | Done |
+| Admin Users (list, summary, invite, edit, delete, link), Page Access | Done |
 | Shops, Content / Theme / Features / Ads, Publish Center + history, Data, Media, Downloads | Todo |
 | Integrations, Backup, Overview, Public API | Todo |
 
@@ -33,3 +33,10 @@ Check: `npm run check` (typecheck + Vitest, no database needed). Swagger UI: htt
 - Stores (database layer) are plain TypeScript, injected with `@Inject(TOKEN)`; tests replace them with memory stores.
 - Request checks use zod schemas through `ZodPipe` (unknown fields are refused with 400).
 - No decorator metadata is used, so every dependency is declared with `@Inject(...)`.
+
+## Forgot password and email
+`POST /auth/forgot-password` always answers 204, so nobody can find out which emails have accounts. No email provider is connected yet.
+- `MAIL_MODE=log` (default in development): the reset link is written to the server log. Use only on your own machine.
+- `MAIL_MODE=off` (default when `NODE_ENV=production`): nothing is sent. An Owner makes a link in Admin Users (`POST /admin/users/:id/link`) and passes it on.
+- `ADMIN_URL` is the public address of the admin app, used to build the link (`/reset-password?token=...`).
+To send real email, add a class with `sendPasswordReset(to, token)` in `src/mail/mail.ts` and return it from `makeMailer`.

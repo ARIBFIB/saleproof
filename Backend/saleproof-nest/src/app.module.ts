@@ -9,11 +9,13 @@ import { ErrorFilter } from "./common/error.filter";
 import { pingDb } from "./db/db";
 import { PING } from "./db/tokens";
 import { HealthController } from "./health/health.controller";
+import { makeMailer, type MailMode, type Mailer } from "./mail/mail";
+import { MailModule } from "./mail/mail.module";
 
 @Module({})
 export class AppModule {
   // `ping` can be replaced in tests (no real database needed).
-  static register(opts: { ping?: () => Promise<boolean>; logLevel?: string } = {}): DynamicModule {
+  static register(opts: { ping?: () => Promise<boolean>; logLevel?: string; mailer?: Mailer; mailMode?: MailMode; adminUrl?: string } = {}): DynamicModule {
     return {
       module: AppModule,
       imports: [
@@ -27,6 +29,7 @@ export class AppModule {
         }),
         ScheduleModule.forRoot(),
         ThrottlerModule.forRoot([{ ttl: 60_000, limit: 200 }]),
+        MailModule.register(opts.mailer ?? makeMailer(opts.mailMode ?? "off", opts.adminUrl ?? "http://localhost:3001")),
         AuthModule,
         AdminModule,
       ],
